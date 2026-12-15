@@ -170,7 +170,7 @@ object IflyUi {
                     when (i) {
                         0 -> activity.startActivity(Intent(activity, IflyHomeActivity::class.java))
                         1 -> activity.startActivity(Intent(activity, SstpLiteActivity::class.java))
-                        2 -> openMain(activity, "configuration")
+                        2 -> activity.startActivity(Intent(activity, IflyConfigActivity::class.java))
                         3 -> openMain(activity, "tools")
                     }
                 }
@@ -557,5 +557,132 @@ class IflyHomeActivity : ThemedActivity() {
             } else "—"
         } catch (_: Throwable) {
         }
+    }
+}
+
+/** 配置页（FlClash 复刻）：标题+刷新/排序胶囊+添加，配置卡列表。 */
+class IflyConfigActivity : ThemedActivity() {
+    private var sortByName = false
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        IflyUi.load(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
+        }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 44),
+                IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 8))
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(this).apply {
+            text = "配置"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(IflyUi.TEXT)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = IflyUi.rounded(IflyUi.CARD, 999, this@IflyConfigActivity)
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10),
+                IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10))
+        }
+        pill.addView(TextView(this).apply {
+            text = "⟳"; textSize = 20f; setTextColor(IflyUi.TEXT)
+            setOnClickListener { recreate() }
+        })
+        pill.addView(TextView(this).apply {
+            text = "  ≡"; textSize = 20f; setTextColor(IflyUi.TEXT)
+            setOnClickListener { sortByName = !sortByName; recreate() }
+        })
+        head.addView(pill)
+        head.addView(TextView(this).apply {
+            text = "＋"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(IflyUi.TEXT)
+            background = IflyUi.rounded(IflyUi.CARD, 999, this@IflyConfigActivity)
+            layoutParams = LinearLayout.LayoutParams(
+                IflyUi.dp(this@IflyConfigActivity, 48), IflyUi.dp(this@IflyConfigActivity, 48)
+            ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
+            setOnClickListener { IflyUi.openMain(this@IflyConfigActivity, "configuration") }
+        })
+        content.addView(head)
+        content.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(1, IflyUi.dp(this@IflyConfigActivity, 18))
+        })
+
+        val groups = try {
+            io.nekohasekai.sagernet.database.GroupRepo.all()
+        } catch (_: Throwable) { emptyList() }
+        val currentId = try {
+            io.nekohasekai.sagernet.database.GroupRepo.currentId()
+        } catch (_: Throwable) { -1L }
+        val sorted = if (sortByName) groups.sortedBy { it.displayName() } else groups
+        for (g in sorted) {
+            val card = IflyUi.card(this)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            }
+            val left = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val nameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            nameRow.addView(TextView(this).apply {
+                text = g.displayName(); textSize = 20f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(IflyUi.TEXT); maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            val meta = g.subMetadata
+            if (meta.expire > 0) {
+                nameRow.addView(TextView(this).apply {
+                    text = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                        .format(java.util.Date(meta.expire * 1000))
+                    textSize = 13f; setTextColor(IflyUi.BLUE)
+                    background = IflyUi.rounded(IflyUi.LIGHT, 999, this@IflyConfigActivity)
+                    setPadding(IflyUi.dp(this@IflyConfigActivity, 10), IflyUi.dp(this@IflyConfigActivity, 3),
+                        IflyUi.dp(this@IflyConfigActivity, 10), IflyUi.dp(this@IflyConfigActivity, 3))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
+                })
+            }
+            left.addView(nameRow)
+            val count = try {
+                io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.countByGroup(g.id)
+            } catch (_: Throwable) { 0L }
+            left.addView(IflyUi.muted(this, if (meta.hasQuota && meta.total > 0)
+                "${IflyUi.formatBytes(meta.upload + meta.download)} / ${IflyUi.formatBytes(meta.total)}"
+            else "$count 个节点", 14f).apply {
+                setPadding(0, IflyUi.dp(this@IflyConfigActivity, 4), 0, 0)
+            })
+            row.addView(left)
+            if (g.subLastUpdate > 0) {
+                val hrs = (System.currentTimeMillis() / 1000 - g.subLastUpdate) / 3600
+                row.addView(IflyUi.muted(this, if (hrs < 1) "刚刚" else if (hrs < 24) "$hrs 小时前" else "${hrs / 24} 天前", 14f))
+            }
+            if (g.id == currentId) {
+                row.addView(TextView(this).apply {
+                    text = "✓"; textSize = 18f; gravity = Gravity.CENTER
+                    setTextColor(android.graphics.Color.WHITE)
+                    background = IflyUi.rounded(IflyUi.BLUE, 999, this@IflyConfigActivity)
+                    layoutParams = LinearLayout.LayoutParams(
+                        IflyUi.dp(this@IflyConfigActivity, 36), IflyUi.dp(this@IflyConfigActivity, 36)
+                    ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
+                })
+            }
+            card.addView(row)
+            card.setOnClickListener {
+                try { io.nekohasekai.sagernet.database.GroupRepo.setCurrent(g.id) } catch (_: Throwable) {}
+                recreate()
+            }
+            content.addView(card)
+        }
+        scroll.addView(content)
+        root.addView(scroll)
+        root.addView(IflyUi.bottomNav(this, 2))
+        setContentView(root)
     }
 }

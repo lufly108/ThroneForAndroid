@@ -176,3 +176,19 @@ patch(
 """,
     "ifly_default_home",
 )
+
+# 配置页 Activity
+patch(
+    "app/src/main/AndroidManifest.xml",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:configChanges="uiMode"
+            android:label="仪表盘" />
+""",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyConfigActivity"
+            android:configChanges="uiMode"
+            android:label="配置" />
+""",
+    "IflyConfigActivity",
+)
