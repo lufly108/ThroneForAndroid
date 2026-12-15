@@ -11,6 +11,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/outbound"
+	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -53,6 +54,8 @@ type Outbound struct {
 	logger log.ContextLogger
 	opts   OutboundOptions
 
+	dialer N.Dialer
+
 	access sync.Mutex
 	stack  *Stack
 	idle   time.Duration
@@ -85,12 +88,21 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		}
 		idle = parsed
 	}
+	outboundDialer, err := dialer.NewWithOptions(dialer.Options{
+		Context:        ctx,
+		Options:        options.DialerOptions,
+		RemoteIsDomain: true,
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &Outbound{
 		Adapter: outbound.NewAdapterWithDialerOptions(TypeSstp, tag,
-			[]string{N.NetworkTCP}, options.DialerOptions),
+			[]string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
 		ctx:    ctx,
 		logger: logger,
 		opts:   options,
+		dialer: outboundDialer,
 		idle:   idle,
 	}, nil
 }
@@ -112,6 +124,13 @@ func (o *Outbound) ensureStack() (*Stack, error) {
 		Password:   o.opts.Password,
 		Insecure:   o.opts.Insecure,
 		Timeout:    20 * time.Second,
+		DialFunc: func(ctx context.Context, addr string) (net.Conn, error) {
+			host, portStr, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			return o.dialer.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort(host, parsePort(portStr)))
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -218,4 +237,15 @@ func itoa(v uint16) string {
 		v /= 10
 	}
 	return string(b[i:])
+}
+
+func parsePort(s string) uint16 {
+	var n int
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int(c-'0')
+	}
+	return uint16(n)
 }

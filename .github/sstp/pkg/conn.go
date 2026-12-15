@@ -52,6 +52,9 @@ type HandshakeOptions struct {
 	Insecure   bool
 	Timeout    time.Duration
 	ServerName string
+	// DialFunc 自定义 TCP 拨号（sing-box 出站传入带 protect 的 dialer，
+	// 否则安卓上 socket 会被 TUN 捕获形成死循环）。
+	DialFunc func(ctx context.Context, addr string) (net.Conn, error)
 }
 
 // Handshake 完成 TLS 升级 + 隧道协商 + PPP 认证。
@@ -81,16 +84,22 @@ func handshakeOnce(ctx context.Context, o HandshakeOptions) (*Conn, error) {
 	if o.Timeout <= 0 {
 		o.Timeout = 20 * time.Second
 	}
-	addr := o.Addr
-	if host, port, err := net.SplitHostPort(o.Addr); err == nil && net.ParseIP(host) == nil {
-		ips, err := resolveDirect(ctx, host)
-		if err != nil {
-			return nil, err
+	var raw net.Conn
+	var err error
+	if o.DialFunc != nil {
+		raw, err = o.DialFunc(ctx, o.Addr)
+	} else {
+		addr := o.Addr
+		if host, port, herr := net.SplitHostPort(o.Addr); herr == nil && net.ParseIP(host) == nil {
+			ips, rerr := resolveDirect(ctx, host)
+			if rerr != nil {
+				return nil, rerr
+			}
+			addr = net.JoinHostPort(ips[0].String(), port)
 		}
-		addr = net.JoinHostPort(ips[0].String(), port)
+		d := &net.Dialer{Timeout: o.Timeout}
+		raw, err = d.DialContext(ctx, "tcp", addr)
 	}
-	d := &net.Dialer{Timeout: o.Timeout}
-	raw, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("sstp: TCP 连接失败: %w", err)
 	}
