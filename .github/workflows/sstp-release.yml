@@ -9,7 +9,7 @@ concurrency:
   group: sstp-release
   cancel-in-progress: true
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -118,3 +118,14 @@ jobs:
           name: Throne-SSTP
           path: app/build/outputs/apk/oss/release/*.apk
           if-no-files-found: error
+
+      - name: Publish release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VER=$(sed -n 's/^VERSION_NAME=//p' nb4a.properties | tr -d '\r[:space:]')
+          TAG="iflybox-$VER"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" app/build/outputs/apk/oss/release/*.apk \
+            --title "iflybox $VER" --notes "iflybox $VER arm64/armeabi-v7a/x86_64"
