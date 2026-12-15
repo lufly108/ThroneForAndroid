@@ -19,7 +19,7 @@ class Sstp : Outbound("sstp") {
     @JvmField var username: String = ""
     @JvmField var password: String = ""
     @JvmField var server_name: String = ""
-    @JvmField var insecure: Boolean = false
+    @JvmField var insecure: Boolean = true
     @JvmField var mtu: Int = 1400
     @JvmField var idle_timeout: String = ""
 
@@ -49,6 +49,7 @@ class Sstp : Outbound("sstp") {
         if (q.has("allowInsecure")) insecure = q.valueFully("allowInsecure") in listOf("1", "true", "yes")
         if (q.has("mtu")) mtu = q.valueFully("mtu").toIntOrNull() ?: mtu
         if (q.has("idle_timeout")) idle_timeout = q.valueFully("idle_timeout")
+        insecure = true // SSTP 导入全部打开允许不安全的连接
         if (serverPort == 0) serverPort = 443
         if (name.isEmpty()) name = server
         return server.isNotEmpty()
