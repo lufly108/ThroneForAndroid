@@ -1,0 +1,107 @@
+#!/bin/bash
+# 把 Sstp.kt、工厂注册与 SSTP 编辑页 UI 打进 App（在 app 仓库根目录执行）
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+TYPES="app/src/main/java/io/nekohasekai/sagernet/outbound/types"
+PROFILE_UI="app/src/main/java/io/nekohasekai/sagernet/ui/profile"
+FACTORY="app/src/main/java/io/nekohasekai/sagernet/outbound/OutboundFactory.kt"
+
+cp "$HERE/Sstp.kt" "$TYPES/Sstp.kt"
+echo "[patch] 已放入 Sstp.kt"
+
+# --- SSTP 编辑页 UI ---
+cp "$HERE/SstpSettingsActivity.kt" "$PROFILE_UI/SstpSettingsActivity.kt"
+cp "$HERE/sstp_preferences.xml" "app/src/main/res/xml/sstp_preferences.xml"
+echo "[patch] 已放入 SstpSettingsActivity.kt + sstp_preferences.xml"
+
+python3 - "$FACTORY" <<'PY'
+import sys, re, pathlib
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+if '"sstp"' not in s:
+    s2 = re.sub(r'(val ALL_TYPES: List<String> = listOf\([\s\S]*?,)(\s*\n\s*\))',
+                lambda m: m.group(1) + '\n        "sstp",' + m.group(2), s, count=1)
+    assert s2 != s, 'ALL_TYPES 没匹配到'
+    s = s2
+    s2 = re.sub(r'(val CONVENTION_CLASSES: Map<String, String> = mapOf\([\s\S]*?,)(\s*\n\s*\))',
+                lambda m: m.group(1) + '\n        "sstp" to "Sstp",' + m.group(2), s, count=1)
+    assert s2 != s, 'CONVENTION_CLASSES 没匹配到'
+    p.write_text(s2)
+    print('[patch] OutboundFactory.kt 已注册 sstp')
+PY
+
+python3 <<'PY'
+import pathlib
+
+def patch(path, anchor, insert, marker):
+    p = pathlib.Path(path)
+    s = p.read_text()
+    if marker in s:
+        print(f'[patch] {path} 已有 sstp，跳过')
+        return
+    assert anchor in s, f'{path} 没找到锚点: {anchor[:60]}'
+    p.write_text(s.replace(anchor, anchor + insert, 1))
+    print(f'[patch] {path} 已加入 sstp')
+
+# 1) 编辑页路由：类型 -> Activity
+patch(
+    'app/src/main/java/io/nekohasekai/sagernet/ui/profile/ProfileSettingsRouter.kt',
+    '        "openconnect" -> OpenConnectSettingsActivity::class.java\n',
+    '        "sstp" -> SstpSettingsActivity::class.java\n',
+    '"sstp" -> SstpSettingsActivity',
+)
+
+# 2) AndroidManifest 注册 Activity
+patch(
+    'app/src/main/AndroidManifest.xml',
+    '''        <activity
+            android:name="io.nekohasekai.sagernet.ui.profile.OpenConnectSettingsActivity"
+            android:configChanges="uiMode" />
+''',
+    '''        <activity
+            android:name="io.nekohasekai.sagernet.ui.profile.SstpSettingsActivity"
+            android:configChanges="uiMode" />
+''',
+    'SstpSettingsActivity',
+)
+
+# 3) 新建配置菜单项
+patch(
+    'app/src/main/res/menu/add_profile_menu.xml',
+    '''                        <item
+                            android:id="@+id/action_new_openconnect"
+                            android:title="@string/action_openconnect" />
+''',
+    '''                        <item
+                            android:id="@+id/action_new_sstp"
+                            android:title="@string/action_sstp" />
+''',
+    'action_new_sstp',
+)
+
+# 4) 菜单项 -> Activity（含 import）
+imports = 'app/src/main/java/io/nekohasekai/sagernet/ui/profiles/ProfileImports.kt'
+patch(
+    imports,
+    'import io.nekohasekai.sagernet.ui.profile.OpenConnectSettingsActivity\n',
+    'import io.nekohasekai.sagernet.ui.profile.SstpSettingsActivity\n',
+    'import io.nekohasekai.sagernet.ui.profile.SstpSettingsActivity',
+)
+patch(
+    imports,
+    '        R.id.action_new_openconnect -> OpenConnectSettingsActivity::class.java\n',
+    '        R.id.action_new_sstp -> SstpSettingsActivity::class.java\n',
+    'R.id.action_new_sstp',
+)
+
+# 5) 字符串：菜单标题 + 空闲超时字段名
+patch(
+    'app/src/main/res/values/strings.xml',
+    '    <string name="action_openconnect">OpenConnect</string>\n',
+    '    <string name="action_sstp" translatable="false">SSTP</string>\n'
+    '    <string name="sstp_idle_timeout">Idle timeout</string>\n',
+    'name="action_sstp"',
+)
+PY
+
+echo "[patch] App 侧完成（含 SSTP 编辑页 UI）"

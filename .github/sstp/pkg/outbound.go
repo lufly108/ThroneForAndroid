@@ -1,0 +1,164 @@
+//go:build with_sstp
+
+package sstp
+
+import (
+	"context"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/outbound"
+	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
+	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+)
+
+// TypeSstp 是配置文件里的出站类型名。
+const TypeSstp = "sstp"
+
+// OutboundOptions 是 "type": "sstp" 的字段定义（sing-box JSON 小写下划线风格）。
+type OutboundOptions struct {
+	Server     string `json:"server"`
+	ServerPort uint16 `json:"server_port"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	// ServerName 覆盖 TLS SNI / 证书校验域名，留空用 Server。
+	ServerName string `json:"server_name,omitempty"`
+	// Insecure 跳过证书校验（VPN Gate 那类自签证书必须开）。
+	Insecure bool   `json:"insecure,omitempty"`
+	MTU      uint32 `json:"mtu,omitempty"`
+	// IdleTimeout 隧道空闲多久后重建，默认 5 分钟。
+	IdleTimeout string `json:"idle_timeout,omitempty"`
+	option.DialerOptions
+}
+
+var (
+	_ adapter.Outbound = (*Outbound)(nil)
+	_ N.Dialer         = (*Outbound)(nil)
+)
+
+// RegisterOutbound 在 boxmain 构建 registry 时调用。
+func RegisterOutbound(registry *outbound.Registry) {
+	outbound.Register[OutboundOptions](registry, TypeSstp, NewOutbound)
+}
+
+type Outbound struct {
+	outbound.Adapter
+	ctx    context.Context
+	logger log.ContextLogger
+	opts   OutboundOptions
+
+	access sync.Mutex
+	stack  *Stack
+	idle   time.Duration
+}
+
+func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options OutboundOptions) (adapter.Outbound, error) {
+	if options.Server == "" {
+		return nil, E.New("sstp: 缺少 server")
+	}
+	if options.ServerPort == 0 {
+		options.ServerPort = 443
+	}
+	if options.Username == "" {
+		return nil, E.New("sstp: 缺少 username")
+	}
+	if options.MTU == 0 {
+		options.MTU = 1400
+	}
+	idle := 5 * time.Minute
+	if options.IdleTimeout != "" {
+		parsed, err := time.ParseDuration(options.IdleTimeout)
+		if err != nil {
+			return nil, E.Cause(err, "sstp: idle_timeout")
+		}
+		idle = parsed
+	}
+	return &Outbound{
+		Adapter: outbound.NewAdapterWithDialerOptions(TypeSstp, tag,
+			[]string{N.NetworkTCP}, options.DialerOptions),
+		ctx:    ctx,
+		logger: logger,
+		opts:   options,
+		idle:   idle,
+	}, nil
+}
+
+// Start 不做事：真正拨号推迟到第一次 Dial，避免在 endpoint/outbound manager 持锁时握手。
+func (o *Outbound) Start(stage adapter.StartStage) error { return nil }
+
+func (o *Outbound) ensureStack() (*Stack, error) {
+	o.access.Lock()
+	defer o.access.Unlock()
+	if o.stack != nil {
+		return o.stack, nil
+	}
+	conn, err := Handshake(o.ctx, HandshakeOptions{
+		Addr:       net.JoinHostPort(o.opts.Server, itoa(o.opts.ServerPort)),
+		Host:       o.opts.Server,
+		ServerName: o.opts.ServerName,
+		Username:   o.opts.Username,
+		Password:   o.opts.Password,
+		Insecure:   o.opts.Insecure,
+		Timeout:    20 * time.Second,
+	})
+	if err != nil {
+		return nil, err
+	}
+	stack, err := NewStack(conn, o.opts.MTU)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	o.logger.Info("sstp[", o.Tag(), "]: 隧道就绪 本端=", conn.LocalIP, " 网关=", conn.PeerIP)
+	o.stack = stack
+	return stack, nil
+}
+
+func (o *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	if network != N.NetworkTCP {
+		return nil, E.New("sstp: 只支持 tcp，收到 ", network)
+	}
+	if destination.IsFqdn() {
+		// gVisor 栈里没有 DNS，域名必须由路由层解析好再进来。
+		return nil, E.New("sstp: 目标是域名 ", destination.Fqdn, "，需要先经 dns 解析")
+	}
+	stack, err := o.ensureStack()
+	if err != nil {
+		return nil, err
+	}
+	return stack.DialContext(ctx, "tcp", destination.String())
+}
+
+func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	return nil, E.New("sstp: UDP 暂未实现（gVisor 栈只接了 TCP）")
+}
+
+func (o *Outbound) Close() error {
+	o.access.Lock()
+	defer o.access.Unlock()
+	if o.stack == nil {
+		return nil
+	}
+	err := o.stack.Close()
+	o.stack = nil
+	return err
+}
+
+func itoa(v uint16) string {
+	if v == 0 {
+		return "0"
+	}
+	var b [5]byte
+	i := len(b)
+	for v > 0 {
+		i--
+		b[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(b[i:])
+}

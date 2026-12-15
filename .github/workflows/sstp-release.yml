@@ -1,0 +1,111 @@
+name: SSTP Release
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: "Throne 内核 commit（留空 = 用 nb4a.properties 的 THRONE_CORE_REF）"
+        required: false
+concurrency:
+  group: sstp-release
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Android SDK + NDK
+        run: |
+          set -euo pipefail
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          echo y | "$SDKM" --install "ndk;28.2.13676358" "platforms;android-36" "build-tools;35.0.1" > /dev/null
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Fetch Throne core
+        run: |
+          set -euo pipefail
+          REF="${{ inputs.core_ref }}"
+          if [ -z "$REF" ]; then
+            REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]')
+          fi
+          test -n "$REF"
+          DIR="$RUNNER_TEMP/Throne"
+          git init -q "$DIR"
+          git -C "$DIR" remote add origin https://github.com/throneproj/Throne
+          git -C "$DIR" fetch -q --depth 1 origin "$REF"
+          git -C "$DIR" checkout -q --detach FETCH_HEAD
+          echo "THRONE_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - name: Patch core (SSTP)
+        run: bash .github/sstp/patch-core.sh "$THRONE_DIR"
+
+      - name: Install gomobile
+        run: |
+          set -euo pipefail
+          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
+          go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build ThroneCore AAR
+        working-directory: ${{ env.THRONE_DIR }}
+        run: DEST="$GITHUB_WORKSPACE/app/libs" bash script/build_android.sh
+
+      - name: Generate sing-box schema
+        working-directory: ${{ env.THRONE_DIR }}/core
+        run: |
+          set -euo pipefail
+          TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
+          test -n "$TAGS"
+          OUT="$GITHUB_WORKSPACE/app/src/main/assets/schema/sing-box.json"
+          mkdir -p "$(dirname "$OUT")"
+          CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o "$OUT"
+
+      - name: Fetch routeprofiles snapshot
+        uses: ./.github/actions/routeprofiles
+
+      - name: Fetch sing-box dashboard
+        uses: ./.github/actions/sing-box-dashboard
+
+      - name: Patch app (SSTP)
+        run: bash .github/sstp/patch-app.sh
+
+      - name: Make signing key
+        run: |
+          set -euo pipefail
+          KS="$RUNNER_TEMP/sstp.jks"
+          PASS=sstp-build-2026
+          keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" \
+            -alias sstp -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SSTP Build" > /dev/null
+          { echo "SIGNING_KEYSTORE_B64=$(base64 -w0 "$KS")"
+            echo "SIGNING_STORE_PASSWORD=$PASS"
+            echo "SIGNING_KEY_ALIAS=sstp"
+            echo "SIGNING_KEY_PASSWORD=$PASS"; } >> "$GITHUB_ENV"
+
+      - name: Gradle build
+        env:
+          THRONE_CHANNEL: stable
+          THRONE_BUILD: '999'
+        run: ./gradlew --stacktrace --no-daemon app:assembleOssRelease
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Throne-SSTP
+          path: app/build/outputs/apk/oss/release/*.apk
+          if-no-files-found: error
