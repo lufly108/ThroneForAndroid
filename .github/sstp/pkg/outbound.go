@@ -133,7 +133,21 @@ func (o *Outbound) ensureStack() (*Stack, error) {
 			if err != nil {
 				return nil, err
 			}
-			return o.dialer.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort(host, parsePort(portStr)))
+			port := parsePort(portStr)
+			if net.ParseIP(host) == nil {
+				if ips, err := o.resolveDoH(ctx, host); err == nil {
+					var lastErr error
+					for _, ip := range ips {
+						conn, err := o.dialer.DialContext(ctx, N.NetworkTCP, M.SocksaddrFrom(ip, port))
+						if err == nil {
+							return conn, nil
+						}
+						lastErr = err
+					}
+					return nil, lastErr
+				}
+			}
+			return o.dialer.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort(host, port))
 		},
 	})
 	if err != nil {
