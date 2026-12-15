@@ -249,7 +249,7 @@ class IflyHomeActivity : ThemedActivity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 20),
+            setPadding(IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 44),
                 IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 8))
         }
         content.addView(TextView(this).apply {
@@ -267,7 +267,7 @@ class IflyHomeActivity : ThemedActivity() {
             setImageResource(R.drawable.ic_ifly_pulse)
             setColorFilter(IflyUi.TEXT)
             layoutParams = LinearLayout.LayoutParams(
-                IflyUi.dp(this@IflyHomeActivity, 20), IflyUi.dp(this@IflyHomeActivity, 20)
+                IflyUi.dp(this@IflyHomeActivity, 44), IflyUi.dp(this@IflyHomeActivity, 20)
             ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 8) }
         })
         statusRow.addView(IflyUi.title(this, "状态").apply {

@@ -388,7 +388,7 @@ class SstpLiteActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
-            setPadding(IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 20),
+            setPadding(IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 44),
                 IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 8))
         }
         content.addView(TextView(this).apply {
