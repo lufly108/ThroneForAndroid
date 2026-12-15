@@ -140,3 +140,35 @@ var (
 	_ io.Closer = (*Stack)(nil)
 	_ net.Conn  = (*tcpConn)(nil)
 )
+
+// ListenPacket 通过隧道建立 UDP 会话（DNS 等），返回 PacketConn。
+func (s *Stack) ListenPacket(ctx context.Context, addr string) (net.PacketConn, error) {
+	ap, err := netip.ParseAddrPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	remote := &tcpip.FullAddress{
+		NIC:  1,
+		Addr: tcpip.AddrFrom4(ap.Addr().As4()),
+		Port: ap.Port(),
+	}
+	uc, err := gonet.DialUDP(s.stack, nil, remote, ipv4.ProtocolNumber)
+	if err != nil {
+		return nil, err
+	}
+	return &udpPacketConn{UDPConn: uc, remote: net.UDPAddrFromAddrPort(ap)}, nil
+}
+
+type udpPacketConn struct {
+	*gonet.UDPConn
+	remote *net.UDPAddr
+}
+
+func (c *udpPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	n, err := c.UDPConn.Read(p)
+	return n, c.remote, err
+}
+
+func (c *udpPacketConn) WriteTo(p []byte, _ net.Addr) (int, error) {
+	return c.UDPConn.Write(p)
+}

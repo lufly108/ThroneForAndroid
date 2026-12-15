@@ -126,8 +126,15 @@ func (o *Outbound) ensureStack() (*Stack, error) {
 }
 
 func (o *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	if network == N.NetworkUDP {
+		pc, err := o.ListenPacket(ctx, destination)
+		if err != nil {
+			return nil, err
+		}
+		return &packetConnAdapter{PacketConn: pc, remote: destination.UDPAddr()}, nil
+	}
 	if network != N.NetworkTCP {
-		return nil, E.New("sstp: 只支持 tcp，收到 ", network)
+		return nil, E.New("sstp: 只支持 tcp/udp，收到 ", network)
 	}
 	stack, err := o.ensureStack()
 	if err != nil {
@@ -153,8 +160,35 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 }
 
 func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	return nil, E.New("sstp: UDP 暂未实现（gVisor 栈只接了 TCP）")
+	stack, err := o.ensureStack()
+	if err != nil {
+		return nil, err
+	}
+	if destination.IsFqdn() {
+		ips, err := stack.resolveA(ctx, destination.Fqdn)
+		if err != nil {
+			return nil, err
+		}
+		destination = M.SocksaddrFrom(ips[0], destination.Port)
+	}
+	return stack.ListenPacket(ctx, destination.String())
 }
+
+type packetConnAdapter struct {
+	net.PacketConn
+	remote net.Addr
+}
+
+func (c *packetConnAdapter) Read(b []byte) (int, error) {
+	n, _, err := c.PacketConn.ReadFrom(b)
+	return n, err
+}
+
+func (c *packetConnAdapter) Write(b []byte) (int, error) {
+	return c.PacketConn.WriteTo(b, c.remote)
+}
+
+func (c *packetConnAdapter) RemoteAddr() net.Addr { return c.remote }
 
 func (o *Outbound) Close() error {
 	o.access.Lock()

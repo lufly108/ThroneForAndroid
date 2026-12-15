@@ -148,4 +148,16 @@ p.write_text(s)
 print("[patch] 应用名已改为 iflybox")
 PYEOF
 
+
+# SSTP 建隧道慢：URL 测试默认超时 5s->20s，并发 10->3
+python3 <<'PYEOF'
+import pathlib
+p = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt")
+s = p.read_text()
+s = s.replace('int("url_test_timeout_ms", 5000)', 'int("url_test_timeout_ms", 20000)')
+s = s.replace('int("test_concurrent", 10)', 'int("test_concurrent", 3)')
+p.write_text(s)
+print("[patch] URL 测试默认超时 20s / 并发 3")
+PYEOF
+
 echo "[patch] App 侧完成（含 SSTP 编辑页 UI）"
