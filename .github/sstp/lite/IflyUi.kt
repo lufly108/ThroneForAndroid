@@ -162,7 +162,6 @@ object IflyUi {
                 leftMargin = dp(activity, 16); rightMargin = dp(activity, 16)
                 bottomMargin = dp(activity, 12); topMargin = dp(activity, 4)
             }
-            elevation = dp(activity, 6).toFloat()
         }
         labels.forEachIndexed { i, label ->
             val color = if (i == selected) BLUE else MUTED
