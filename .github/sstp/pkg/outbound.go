@@ -12,6 +12,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/outbound"
 	"github.com/sagernet/sing-box/common/dialer"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -88,6 +89,9 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		}
 		idle = parsed
 	}
+	// SSTP 隧道只有 IPv4，服务器域名强制只解析 A 记录，
+	// 避免拿到 opengw 的占位 AAAA（2001::1）拨号超时。
+	options.DialerOptions.DomainStrategy = option.DomainStrategy(C.DomainStrategyIPv4Only)
 	outboundDialer, err := dialer.NewWithOptions(dialer.Options{
 		Context:        ctx,
 		Options:        options.DialerOptions,
