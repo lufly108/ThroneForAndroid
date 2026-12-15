@@ -85,7 +85,7 @@ func SstpLiteConnect(server string, port int32, username string, password string
 		return "", fmt.Errorf("sstp-lite: 已有连接，先断开")
 	}
 	liteListener = listener
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	liteCancel = cancel
 	liteMu.Unlock()
 	defer cancel()
@@ -116,7 +116,7 @@ func SstpLiteConnect(server string, port int32, username string, password string
 		Username: username,
 		Password: password,
 		Insecure: true,
-		Timeout:  12 * time.Second,
+		Timeout:  8 * time.Second,
 		DialFunc: func(ctx context.Context, addr string) (net.Conn, error) {
 			dctx, dcancel := context.WithTimeout(ctx, 8*time.Second)
 			defer dcancel()

@@ -190,6 +190,14 @@ class SstpLiteVpnService : VpnService() {
         startForeground(NOTIF_ID, buildNotification("SSTP 直连连接中…"))
         SstpLiteState.running = true
         SstpLiteState.updateStatus("连接中…")
+        thread(name = "sstp-lite-watchdog") {
+            Thread.sleep(25000)
+            if (SstpLiteState.running && SstpLiteState.status == "连接中…") {
+                SstpLiteState.log("失败: 连接超时（25 秒），节点不可达或被阻断，换个节点试试")
+                SstpLiteState.updateStatus("连接失败")
+                stopLite()
+            }
+        }
         thread(name = "sstp-lite") {
             try {
                 val protector = SstpLiteProtector { fd -> protect(fd) }
@@ -226,7 +234,7 @@ class SstpLiteVpnService : VpnService() {
                 Mobile.sstpLiteRun(fd.fd)
             } catch (e: Exception) {
                 SstpLiteState.log("失败: ${e.message}")
-                SstpLiteState.updateStatus("未连接")
+                SstpLiteState.updateStatus("连接失败")
             } finally {
                 SstpLiteState.running = false
                 try {

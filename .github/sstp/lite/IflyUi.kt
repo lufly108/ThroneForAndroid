@@ -220,6 +220,7 @@ class IflyHomeActivity : ThemedActivity() {
     private lateinit var downTotal: TextView
     private lateinit var configSummary: TextView
     private lateinit var bigBtn: ImageButton
+    private lateinit var countryBadge: TextView
     private val handler = Handler(Looper.getMainLooper())
     private var lastUp = 0L
     private var lastDown = 0L
@@ -286,7 +287,7 @@ class IflyHomeActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         nodeName = TextView(this).apply {
-            text = "未选择节点"; textSize = 24f; setTextColor(IflyUi.TEXT)
+            text = "未选择节点"; textSize = 24f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
         }
         leftCol.addView(nodeName)
@@ -303,8 +304,8 @@ class IflyHomeActivity : ThemedActivity() {
             ).apply { marginStart = IflyUi.dp(this@IflyHomeActivity, 8) }
         })
         leftCol.addView(chipRow)
-        midRow.addView(TextView(this).apply {
-            text = "JP"
+        countryBadge = TextView(this).apply {
+            text = "--"
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(IflyUi.MUTED)
@@ -313,7 +314,8 @@ class IflyHomeActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 IflyUi.dp(this@IflyHomeActivity, 52), IflyUi.dp(this@IflyHomeActivity, 52)
             ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 12) }
-        })
+        }
+        midRow.addView(countryBadge)
         midRow.addView(leftCol)
         bigBtn = IflyUi.bigRoundButton(this)
         bigBtn.setOnClickListener { toggle() }
@@ -429,11 +431,14 @@ class IflyHomeActivity : ThemedActivity() {
                 })
             }
         }
-        modeRow.addView(modeBtn("规则", R.drawable.ic_ifly_rule, false) { IflyUi.openMain(this, "configuration") })
-        modeRow.addView(modeBtn("全局", R.drawable.ic_ifly_global, false) { IflyUi.openMain(this, "configuration") })
-        modeRow.addView(modeBtn("直连", R.drawable.ic_ifly_direct, true) {
-            startActivity(Intent(this, SstpLiteActivity::class.java))
-        })
+        val curMode = getSharedPreferences("sstp_lite", MODE_PRIVATE).getInt("mode", 2)
+        listOf("规则" to R.drawable.ic_ifly_rule, "全局" to R.drawable.ic_ifly_global,
+            "直连" to R.drawable.ic_ifly_direct).forEachIndexed { idx, (label, icon) ->
+            modeRow.addView(modeBtn(label, icon, idx == curMode) {
+                getSharedPreferences("sstp_lite", MODE_PRIVATE).edit().putInt("mode", idx).apply()
+                recreate()
+            })
+        }
         modeCard.addView(modeRow)
         content.addView(modeCard)
 
@@ -527,6 +532,7 @@ class IflyHomeActivity : ThemedActivity() {
         val node = SstpLiteStore.selectedNode(this)
         nodeName.text = node?.let { if (it.host.matches(Regex("[0-9.]+"))) it.host else it.name } ?: "未选择节点"
         nodeServer.text = node?.let { "${it.host}:${it.port}" } ?: "—"
+        countryBadge.text = node?.let { Regex("(?<![A-Z])([A-Z]{2})(?![A-Z])").find(it.name)?.groupValues?.get(1) } ?: "--"
         configSummary.text = "SSTP 直连节点 ${SstpLiteStore.nodes(this).size} 个 · 点此管理"
         val running = SstpLiteState.running
         statusChip.text = if (running) SstpLiteState.status else "未运行"
