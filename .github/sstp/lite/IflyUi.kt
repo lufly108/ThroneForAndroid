@@ -25,12 +25,43 @@ import org.json.JSONObject
 
 /** FlClash 骨架档视觉：浅灰底、白卡片、蓝色强调、悬浮底部导航。 */
 object IflyUi {
-    val BG = Color.parseColor("#F2F3F5")
-    val CARD = Color.WHITE
-    val BLUE = Color.parseColor("#1677FF")
-    val TEXT = Color.parseColor("#1A1D21")
-    val MUTED = Color.parseColor("#8A8F98")
-    val CHIP = Color.parseColor("#EEF0F3")
+    // 六套主题：海盐蓝(默认)/奶油橙/薄荷绿/葡萄紫/樱花粉/深空黑
+    data class Theme(val name: String, val bg: String, val card: String, val accent: String,
+                     val text: String, val muted: String, val chip: String, val light: String)
+    val THEMES = listOf(
+        Theme("海盐蓝", "#F2F3F5", "#FFFFFF", "#1677FF", "#1A1D21", "#8A8F98", "#EEF0F3", "#E3EEFF"),
+        Theme("奶油橙", "#FFF7ED", "#FFFFFF", "#F97316", "#431407", "#A16207", "#FFEDD5", "#FFEDD5"),
+        Theme("薄荷绿", "#ECFDF5", "#FFFFFF", "#10B981", "#022C22", "#5F7A6E", "#D1FAE5", "#D1FAE5"),
+        Theme("葡萄紫", "#F5F3FF", "#FFFFFF", "#8B5CF6", "#2E1065", "#7C6FA0", "#EDE9FE", "#EDE9FE"),
+        Theme("樱花粉", "#FFF1F2", "#FFFFFF", "#EC4899", "#500724", "#A06B7E", "#FCE7F3", "#FCE7F3"),
+        Theme("深空黑", "#0F172A", "#1E293B", "#38BDF8", "#F1F5F9", "#94A3B8", "#334155", "#1E3A5F"),
+    )
+    var BG = Color.parseColor(THEMES[0].bg)
+    var CARD = Color.parseColor(THEMES[0].card)
+    var BLUE = Color.parseColor(THEMES[0].accent)
+    var TEXT = Color.parseColor(THEMES[0].text)
+    var MUTED = Color.parseColor(THEMES[0].muted)
+    var CHIP = Color.parseColor(THEMES[0].chip)
+    var LIGHT = Color.parseColor(THEMES[0].light)
+
+    fun load(ctx: Context) {
+        val i = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+            .getInt("theme", 0).coerceIn(THEMES.indices)
+        val t = THEMES[i]
+        BG = Color.parseColor(t.bg); CARD = Color.parseColor(t.card)
+        BLUE = Color.parseColor(t.accent); TEXT = Color.parseColor(t.text)
+        MUTED = Color.parseColor(t.muted); CHIP = Color.parseColor(t.chip)
+        LIGHT = Color.parseColor(t.light)
+    }
+
+    fun saveTheme(ctx: Context, index: Int) {
+        ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+            .edit().putInt("theme", index).apply()
+        load(ctx)
+    }
+
+    fun themeIndex(ctx: Context) = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+        .getInt("theme", 0).coerceIn(THEMES.indices)
 
     fun dp(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
@@ -73,7 +104,7 @@ object IflyUi {
     fun bigRoundButton(ctx: Context) = ImageButton(ctx).apply {
         setImageResource(R.drawable.ic_ifly_power)
         setColorFilter(BLUE)
-        background = rounded(Color.parseColor("#E3EEFF"), 999, ctx)
+        background = rounded(LIGHT, 999, ctx)
         setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), dp(ctx, 14))
         scaleType = ImageView.ScaleType.FIT_CENTER
         layoutParams = LinearLayout.LayoutParams(dp(ctx, 68), dp(ctx, 68))
@@ -118,7 +149,7 @@ object IflyUi {
                 setPadding(0, dp(activity, 6), 0, dp(activity, 6))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 if (i == selected) {
-                    background = rounded(Color.parseColor("#E3EEFF"), 999, activity)
+                    background = rounded(LIGHT, 999, activity)
                 }
                 setOnClickListener {
                     if (i == selected) return@setOnClickListener
@@ -190,6 +221,7 @@ class IflyHomeActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        IflyUi.load(this)
         connector = SstpLiteConnector(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -327,6 +359,44 @@ class IflyHomeActivity : ThemedActivity() {
         modeCard.addView(modeRow)
         content.addView(modeCard)
 
+        // 主题卡（六套配色可切换，持久化）
+        val themeCard = IflyUi.card(this)
+        themeCard.addView(IflyUi.title(this, "主题"))
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
+        }
+        IflyUi.THEMES.forEachIndexed { i, theme ->
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    IflyUi.saveTheme(this@IflyHomeActivity, i)
+                    recreate()
+                }
+            }
+            col.addView(View(this).apply {
+                background = IflyUi.rounded(Color.parseColor(theme.accent), 999, this@IflyHomeActivity)
+                layoutParams = LinearLayout.LayoutParams(
+                    IflyUi.dp(this@IflyHomeActivity, 34), IflyUi.dp(this@IflyHomeActivity, 34)
+                )
+                if (i == IflyUi.themeIndex(this@IflyHomeActivity)) {
+                    elevation = IflyUi.dp(this@IflyHomeActivity, 4).toFloat()
+                }
+            })
+            col.addView(TextView(this).apply {
+                text = theme.name
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(if (i == IflyUi.themeIndex(this@IflyHomeActivity)) IflyUi.BLUE else IflyUi.MUTED)
+                setPadding(0, IflyUi.dp(this@IflyHomeActivity, 4), 0, 0)
+            })
+            themeRow.addView(col)
+        }
+        themeCard.addView(themeRow)
+        content.addView(themeCard)
+
         // 配置卡
         val configCard = IflyUi.card(this)
         configCard.addView(IflyUi.title(this, "配置"))
@@ -379,7 +449,7 @@ class IflyHomeActivity : ThemedActivity() {
         val running = SstpLiteState.running
         statusChip.text = if (running) SstpLiteState.status else "未运行"
         bigBtn.setColorFilter(IflyUi.BLUE)
-        bigBtn.background = IflyUi.rounded(android.graphics.Color.parseColor(if (running) "#CFE4FF" else "#E3EEFF"), 999, this)
+        bigBtn.background = IflyUi.rounded(IflyUi.LIGHT, 999, this)
         try {
             val obj = JSONObject(Mobile.sstpLiteStats())
             val up = obj.optLong("up"); val down = obj.optLong("down")

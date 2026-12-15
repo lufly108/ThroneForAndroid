@@ -307,6 +307,7 @@ class SstpLiteActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        IflyUi.load(this)
         connector = SstpLiteConnector(this)
         loadNodes()
 
@@ -448,7 +449,7 @@ class SstpLiteActivity : ThemedActivity() {
     private fun refreshStatus() {
         statusChip.text = SstpLiteState.status
         bigBtn.setColorFilter(IflyUi.BLUE)
-        bigBtn.background = IflyUi.rounded(android.graphics.Color.parseColor(if (SstpLiteState.running) "#CFE4FF" else "#E3EEFF"), 999, this)
+        bigBtn.background = IflyUi.rounded(IflyUi.LIGHT, 999, this)
         synchronized(SstpLiteState.logs) {
             logView.text = SstpLiteState.logs.joinToString("\n")
         }
