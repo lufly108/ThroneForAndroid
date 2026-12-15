@@ -130,4 +130,22 @@ if '"sstp://"' not in s:
     print("[patch] OutboundFactory PROTOCOLS 已注册 sstp://")
 PYEOF
 
+
+# 桌面图标（冰蓝头像）+ 应用名 iflybox
+HERE=$(cd "$(dirname "$0")" && pwd)
+for d in "$HERE"/icons/mipmap-*; do
+  name=$(basename "$d")
+  cp "$d"/*.png "app/src/main/res/$name/"
+done
+echo "[patch] 桌面图标已替换"
+python3 <<'PYEOF'
+import pathlib, re
+p = pathlib.Path("app/src/main/res/values/strings.xml")
+s = p.read_text()
+s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>iflybox\g<2>', s)
+s = re.sub(r'(<string name="app_name_long"[^>]*>)[^<]*(</string>)', r'\g<1>iflybox\g<2>', s)
+p.write_text(s)
+print("[patch] 应用名已改为 iflybox")
+PYEOF
+
 echo "[patch] App 侧完成（含 SSTP 编辑页 UI）"
