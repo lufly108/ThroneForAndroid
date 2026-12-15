@@ -54,8 +54,30 @@ type HandshakeOptions struct {
 	ServerName string
 }
 
-// Handshake 完成 TLS 升级 + 隧道协商 + PPP 认证
+// Handshake 完成 TLS 升级 + 隧道协商 + PPP 认证。
+// 部分节点会直接断开 TLS（EOF），自动重试：第二次不带 SNI，第三次恢复 SNI。
 func Handshake(ctx context.Context, o HandshakeOptions) (*Conn, error) {
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		oo := o
+		if attempt == 1 {
+			oo.ServerName = "\x00none"
+		}
+		conn, err := handshakeOnce(ctx, oo)
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		select {
+		case <-ctx.Done():
+			return nil, lastErr
+		case <-time.After(time.Duration(attempt+1) * 600 * time.Millisecond):
+		}
+	}
+	return nil, lastErr
+}
+
+func handshakeOnce(ctx context.Context, o HandshakeOptions) (*Conn, error) {
 	if o.Timeout <= 0 {
 		o.Timeout = 20 * time.Second
 	}
@@ -68,6 +90,9 @@ func Handshake(ctx context.Context, o HandshakeOptions) (*Conn, error) {
 	sni := o.ServerName
 	if sni == "" {
 		sni = o.Host
+	}
+	if sni == "\x00none" {
+		sni = ""
 	}
 	tc := tls.Client(raw, &tls.Config{
 		ServerName:         sni,
