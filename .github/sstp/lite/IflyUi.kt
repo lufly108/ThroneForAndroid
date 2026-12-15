@@ -592,16 +592,16 @@ class IflyConfigActivity : ThemedActivity() {
                 IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10))
         }
         pill.addView(TextView(this).apply {
-            text = "⟳"; textSize = 20f; setTextColor(IflyUi.TEXT)
+            text = "⟳"; textSize = 20f; gravity = Gravity.CENTER; includeFontPadding = false; setTextColor(IflyUi.TEXT)
             setOnClickListener { recreate() }
         })
         pill.addView(TextView(this).apply {
-            text = "  ≡"; textSize = 20f; setTextColor(IflyUi.TEXT)
+            text = "≡"; textSize = 20f; gravity = Gravity.CENTER; includeFontPadding = false; layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 40), ViewGroup.LayoutParams.WRAP_CONTENT); setTextColor(IflyUi.TEXT)
             setOnClickListener { sortByName = !sortByName; recreate() }
         })
         head.addView(pill)
         head.addView(TextView(this).apply {
-            text = "＋"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(IflyUi.TEXT)
+            text = "＋"; textSize = 22f; gravity = Gravity.CENTER; includeFontPadding = false; setTextColor(IflyUi.TEXT)
             background = IflyUi.rounded(IflyUi.CARD, 999, this@IflyConfigActivity)
             layoutParams = LinearLayout.LayoutParams(
                 IflyUi.dp(this@IflyConfigActivity, 48), IflyUi.dp(this@IflyConfigActivity, 48)
