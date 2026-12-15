@@ -855,13 +855,20 @@ class IflyToolsActivity : ThemedActivity() {
             setTextColor(IflyUi.TEXT)
             setPadding(0, 0, 0, IflyUi.dp(this@IflyToolsActivity, 16))
         })
+        // 原侧边栏全部融合到工具页
         val entries = listOf(
+            Triple("配置", "节点列表 · 测速", "configuration"),
+            Triple("分组", "订阅分组管理", "group"),
             Triple("路由", "国内直连 · 国外代理", "route"),
-            Triple("DNS", "远程/直连解析", "settings"),
-            Triple("测速", "延迟与速度测试", "configuration"),
+            Triple("设置", "DNS · 通用", "settings"),
+            Triple("仪表盘", "链式状态 · 速度", "ifly_home"),
             Triple("日志", "连接日志", "logcat"),
-            Triple("备份", "导入导出配置", "backup"),
-            Triple("设置", "主题 · 通用", "settings"),
+            Triple("实时图表", "流量曲线", "live_graphs"),
+            Triple("sing-box 仪表板", "核心状态", "traffic"),
+            Triple("工具", "备份 · 导入导出", "backup"),
+            Triple("SSTP 直连", "前置 + SSTP 落地", "ifly_proxy"),
+            Triple("文档", "使用说明", "faq"),
+            Triple("关于", "版本信息", "about"),
         )
         for ((name, sub, nav) in entries) {
             val card = IflyUi.card(this)
@@ -880,7 +887,13 @@ class IflyToolsActivity : ThemedActivity() {
                 text = "›"; textSize = 28f; setTextColor(IflyUi.MUTED)
             })
             card.addView(row)
-            card.setOnClickListener { IflyUi.openMain(this, nav) }
+            card.setOnClickListener {
+                when (nav) {
+                    "ifly_home" -> startActivity(Intent(this, IflyHomeActivity::class.java))
+                    "ifly_proxy" -> startActivity(Intent(this, SstpLiteActivity::class.java))
+                    else -> IflyUi.openMain(this, nav)
+                }
+            }
             content.addView(card)
         }
         scroll.addView(content)

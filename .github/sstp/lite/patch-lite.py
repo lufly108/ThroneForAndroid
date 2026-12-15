@@ -251,3 +251,71 @@ _replace(
 """,
     "ifly_from_back",
 )
+
+
+# 侧边栏融合工具页：ifly_nav 补齐全部入口 + 抽屉锁定删除
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    """                when (intent.getStringExtra("ifly_nav")) {
+                    "tools" -> R.id.nav_tools
+                    "group" -> R.id.nav_group
+                    "route" -> R.id.nav_route
+                    "settings" -> R.id.nav_settings
+                    else -> R.id.nav_configuration
+                }
+""",
+    """                when (intent.getStringExtra("ifly_nav")) {
+                    "tools", "backup" -> R.id.nav_tools
+                    "group" -> R.id.nav_group
+                    "route" -> R.id.nav_route
+                    "settings" -> R.id.nav_settings
+                    "logcat" -> R.id.nav_logcat
+                    "live_graphs" -> R.id.nav_live_graphs
+                    "traffic" -> R.id.nav_traffic
+                    "faq" -> R.id.nav_faq
+                    "about" -> R.id.nav_about
+                    else -> R.id.nav_configuration
+                }
+""",
+    "ifly_nav_all_initial",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    """        when (intent.getStringExtra("ifly_nav")) {
+            "tools" -> displayFragmentWithId(R.id.nav_tools)
+            "group" -> displayFragmentWithId(R.id.nav_group)
+            "route" -> displayFragmentWithId(R.id.nav_route)
+            "settings" -> displayFragmentWithId(R.id.nav_settings)
+            "configuration" -> displayFragmentWithId(R.id.nav_configuration)
+            "logcat" -> displayFragmentWithId(R.id.nav_logcat)
+            "backup" -> displayFragmentWithId(R.id.nav_tools)
+        }
+""",
+    """        when (intent.getStringExtra("ifly_nav")) {
+            "tools", "backup" -> displayFragmentWithId(R.id.nav_tools)
+            "group" -> displayFragmentWithId(R.id.nav_group)
+            "route" -> displayFragmentWithId(R.id.nav_route)
+            "settings" -> displayFragmentWithId(R.id.nav_settings)
+            "configuration" -> displayFragmentWithId(R.id.nav_configuration)
+            "logcat" -> displayFragmentWithId(R.id.nav_logcat)
+            "live_graphs" -> displayFragmentWithId(R.id.nav_live_graphs)
+            "traffic" -> displayFragmentWithId(R.id.nav_traffic)
+            "faq" -> displayFragmentWithId(R.id.nav_faq)
+            "about" -> displayFragmentWithId(R.id.nav_about)
+        }
+""",
+    "ifly_nav_all_new",
+)
+patch(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    "        navigation.setNavigationItemSelectedListener(this)\n",
+    """        // ifly_no_drawer: 侧边栏已融合到工具页，抽屉锁定删除
+        try {
+            binding.drawerLayout.setDrawerLockMode(
+                androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED
+            )
+        } catch (_: Throwable) {
+        }
+""",
+    "ifly_no_drawer",
+)
