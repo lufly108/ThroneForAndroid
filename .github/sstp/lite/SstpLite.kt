@@ -382,12 +382,7 @@ class SstpLiteVpnService : VpnService() {
 }
 
 class SstpLiteActivity : ThemedActivity() {
-    private val nodes = mutableListOf<SstpLiteNode>()
-    private var selected = -1
-    private lateinit var listView: ListView
     private lateinit var statusChip: TextView
-    private lateinit var logView: TextView
-    private lateinit var logScroll: ScrollView
     private lateinit var bigBtn: android.widget.ImageButton
     private lateinit var connector: SstpLiteConnector
 
@@ -396,48 +391,29 @@ class SstpLiteActivity : ThemedActivity() {
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         connector = SstpLiteConnector(this)
-        loadNodes()
-
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(IflyUi.BG)
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
+        }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            )
             setPadding(IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 44),
                 IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 8))
         }
         content.addView(TextView(this).apply {
-            text = "代理 · 链式"
-            textSize = 26f
-            setTextColor(IflyUi.TEXT)
+            text = "代理 · 链式"; textSize = 26f; setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, IflyUi.dp(this@SstpLiteActivity, 6))
         })
-        content.addView(IflyUi.muted(this,
-            "独立直连通道，全局模式（国内国外都走隧道）。分流（国内直连/国外代理）请用主服务规则模式。与主服务二选一，连接时自动停主服务。").apply {
-            setPadding(0, 0, 0, IflyUi.dp(this@SstpLiteActivity, 14))
+        content.addView(IflyUi.muted(this, "前置送达，SSTP 出口").apply {
+            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 4), 0, IflyUi.dp(this@SstpLiteActivity, 14))
         })
 
-        // 链式选节点卡：上前置、下落地
-        val chainCard = IflyUi.card(this)
-        chainCard.addView(IflyUi.title(this, "链式连接（前置 + SSTP 落地）"))
-        chainCard.addView(IflyUi.pillButton(this, "前置: " + IflyChain.nameOf(IflyChain.frontId(this))).apply {
-            setOnClickListener { IflyChain.pick(this@SstpLiteActivity, "选前置节点", IflyChain.fronts(), "chain_front") { recreate() } }
-        })
-        chainCard.addView(IflyUi.pillButton(this, "落地: " + IflyChain.nameOf(IflyChain.landingId(this))).apply {
-            setOnClickListener { IflyChain.pick(this@SstpLiteActivity, "选 SSTP 落地", IflyChain.landings(), "chain_landing") { recreate() } }
-        })
-        content.addView(chainCard)
-
-        // 状态卡 + 大连接按钮
+        // 状态卡 + 电源
         val statusCard = IflyUi.card(this)
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
         }
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -452,76 +428,92 @@ class SstpLiteActivity : ThemedActivity() {
         left.addView(statusChip)
         row.addView(left)
         bigBtn = IflyUi.bigRoundButton(this)
-        bigBtn.setOnClickListener { Toast.makeText(this, IflyChain.toggle(this), Toast.LENGTH_LONG).show() }
+        bigBtn.setOnClickListener {
+            statusChip.text = "处理中…"
+            val msg = IflyChain.toggle(this)
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            statusChip.text = msg
+        }
         row.addView(bigBtn)
         statusCard.addView(row)
         content.addView(statusCard)
 
-        // 节点卡
-        val nodeCard = IflyUi.card(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            ).apply { bottomMargin = IflyUi.dp(this@SstpLiteActivity, 14) }
-        }
-        nodeCard.addView(IflyUi.title(this, "SSTP 节点"))
-        listView = ListView(this).apply {
-            choiceMode = ListView.CHOICE_MODE_SINGLE
-            divider = null
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-            setOnItemClickListener { _, _, pos, _ ->
-                selected = pos
-                SstpLiteStore.prefs(this@SstpLiteActivity).edit().putInt("selected", pos).apply()
+        fun nodeRow(name: String, sub: String, selected: Boolean, action: () -> Unit): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, IflyUi.dp(this@SstpLiteActivity, 12), 0, IflyUi.dp(this@SstpLiteActivity, 12))
+                setOnClickListener { action() }
+                addView(LinearLayout(this@SstpLiteActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(this@SstpLiteActivity).apply {
+                        text = name; textSize = 16f; maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTextColor(IflyUi.TEXT)
+                    })
+                    addView(IflyUi.muted(this@SstpLiteActivity, sub, 13f))
+                })
+                addView(TextView(this@SstpLiteActivity).apply {
+                    text = if (selected) "◉" else "○"; textSize = 24f
+                    gravity = android.view.Gravity.CENTER; includeFontPadding = false
+                    setTextColor(if (selected) IflyUi.BLUE else IflyUi.MUTED)
+                    layoutParams = LinearLayout.LayoutParams(
+                        IflyUi.dp(this@SstpLiteActivity, 40), IflyUi.dp(this@SstpLiteActivity, 40))
+                })
             }
+
+        // 前置节点列表
+        val frontCard = IflyUi.card(this)
+        frontCard.addView(IflyUi.title(this, "前置节点"))
+        val fronts = IflyChain.fronts()
+        if (fronts.isEmpty()) frontCard.addView(IflyUi.muted(this, "没有前置节点，到配置页导入订阅").apply {
+            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
+        })
+        for (e in fronts.take(20)) {
+            frontCard.addView(nodeRow(e.displayName(),
+                if (e.latency > 0) "${e.latency} ms" else e.displayType(),
+                e.id == IflyChain.frontId(this)) {
+                IflyChain.prefs(this).edit().putLong("chain_front", e.id).apply(); recreate()
+            })
         }
-        nodeCard.addView(listView)
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        content.addView(frontCard)
+
+        // SSTP 落地节点列表（从 sstp profile 读）
+        val landCard = IflyUi.card(this)
+        landCard.addView(IflyUi.title(this, "SSTP 落地节点"))
+        val landings = IflyChain.landings()
+        if (landings.isEmpty()) landCard.addView(IflyUi.muted(this, "没有 SSTP 节点，点下方导入").apply {
+            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
+        })
+        for (e in landings.take(30)) {
+            landCard.addView(nodeRow(e.displayName(),
+                e.displayAddress().ifEmpty { "SSTP" },
+                e.id == IflyChain.landingId(this)) {
+                IflyChain.prefs(this).edit().putLong("chain_landing", e.id).apply(); recreate()
+            })
+        }
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
+        }
         btnRow.addView(IflyUi.pillButton(this, "导入节点", primary = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@SstpLiteActivity, 48), 1f)
+                .apply { marginEnd = IflyUi.dp(this@SstpLiteActivity, 8) }
             setOnClickListener { showImport() }
         })
-        btnRow.addView(IflyUi.pillButton(this, "删除").apply {
-            setOnClickListener {
-                if (selected in nodes.indices) {
-                    nodes.removeAt(selected)
-                    selected = -1
-                    SstpLiteStore.saveNodes(this@SstpLiteActivity, nodes)
-                    refreshList()
-                }
-            }
+        btnRow.addView(IflyUi.pillButton(this, "订阅更新").apply {
+            layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@SstpLiteActivity, 48), 1f)
+            setOnClickListener { IflyUi.openMain(this@SstpLiteActivity, "configuration") }
         })
-        nodeCard.addView(btnRow)
-        content.addView(nodeCard)
+        landCard.addView(btnRow)
+        content.addView(landCard)
 
-        // 日志卡
-        val logCard = IflyUi.card(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            ).apply { bottomMargin = IflyUi.dp(this@SstpLiteActivity, 14) }
-        }
-        logCard.addView(IflyUi.title(this, "日志", 15f))
-        logView = TextView(this).apply { textSize = 12f; setTextColor(IflyUi.MUTED) }
-        logScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-            addView(logView)
-        }
-        logCard.addView(logScroll)
-        content.addView(logCard)
-
-        root.addView(content)
+        scroll.addView(content)
+        root.addView(scroll)
         root.addView(IflyUi.bottomNav(this, 1))
         setContentView(root)
-
-        SstpLiteState.uiCallback = { runOnUiThread { refreshStatus() } }
-        refreshList()
         refreshStatus()
-    }
-
-    override fun onDestroy() {
-        SstpLiteState.uiCallback = null
-        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
@@ -530,45 +522,41 @@ class SstpLiteActivity : ThemedActivity() {
         connector.onActivityResult(requestCode, resultCode)
     }
 
-    private fun loadNodes() {
-        nodes.clear()
-        nodes.addAll(SstpLiteStore.nodes(this))
-        selected = SstpLiteStore.selectedIndex(this)
-    }
-
-    private fun refreshList() {
-        listView.adapter = ArrayAdapter(
-            this, android.R.layout.simple_list_item_single_choice,
-            nodes.map { it.toString() }
-        )
-        if (selected in nodes.indices) listView.setItemChecked(selected, true)
-    }
-
     private fun refreshStatus() {
-        statusChip.text = SstpLiteState.status
-        bigBtn.setColorFilter(IflyUi.BLUE)
-        bigBtn.background = IflyUi.rounded(IflyUi.LIGHT, 999, this)
-        synchronized(SstpLiteState.logs) {
-            logView.text = SstpLiteState.logs.joinToString("\n")
+        val st = io.nekohasekai.sagernet.database.DataStore.serviceState
+        statusChip.text = when {
+            st.connected -> "链式已连接"
+            st.started -> "链式连接中…"
+            else -> "未连接"
         }
-        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun showImport() {
         val input = EditText(this).apply {
-            hint = "粘贴 sstp:// 链接，一行一个"
-            minLines = 4
+            hint = "粘贴 sstp:// 链接，一行一个"; minLines = 4
         }
         AlertDialog.Builder(this)
             .setTitle("导入 SSTP 节点")
             .setView(input)
             .setPositiveButton("导入") { _, _ ->
-                val parsed = SstpLiteNode.parseAll(input.text.toString())
-                nodes.addAll(parsed)
-                val added = parsed.size
-                SstpLiteStore.saveNodes(this, nodes)
-                refreshList()
+                var added = 0
+                try {
+                    val gid = io.nekohasekai.sagernet.database.GroupRepo.currentId()
+                    val dao = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
+                    for (link in Regex("sstp://\\S+").findAll(input.text.toString()).map { it.value }) {
+                        val ob = io.nekohasekai.sagernet.outbound.types.Sstp()
+                        if (ob.parseFromLink(link)) {
+                            val entity = io.nekohasekai.sagernet.database.ProxyEntity(
+                                groupId = gid, userOrder = dao.nextOrder(gid)
+                            ).putOutbound(ob)
+                            dao.addProxy(entity); added++
+                        }
+                    }
+                } catch (e: Throwable) {
+                    Toast.makeText(this, "导入失败: ${e.message}", Toast.LENGTH_LONG).show()
+                }
                 Toast.makeText(this, "已导入 $added 个节点", Toast.LENGTH_SHORT).show()
+                recreate()
             }
             .setNegativeButton("取消", null)
             .show()

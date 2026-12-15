@@ -132,6 +132,9 @@ object IflyUi {
         scaleType = ImageView.ScaleType.FIT_CENTER
         layoutParams = LinearLayout.LayoutParams(dp(ctx, 68), dp(ctx, 68))
         stateListAnimator = null
+        isLongClickable = false
+        setOnLongClickListener { true }
+        contentDescription = "连接"
     }
 
     fun pillButton(ctx: Context, text: String, primary: Boolean = false) = Button(ctx).apply {
@@ -350,9 +353,15 @@ class IflyHomeActivity : ThemedActivity() {
         infoRow.addView(srvCol)
         statusCard.addView(infoRow)
         statusCard.addView(IflyUi.pillButton(this, "前置: " + IflyChain.nameOf(IflyChain.frontId(this))).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 48))
+                .apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 10) }
             setOnClickListener { IflyChain.pick(this@IflyHomeActivity, "选前置节点", IflyChain.fronts(), "chain_front") { recreate() } }
         })
         statusCard.addView(IflyUi.pillButton(this, "落地: " + IflyChain.nameOf(IflyChain.landingId(this))).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 48))
+                .apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 8) }
             setOnClickListener { IflyChain.pick(this@IflyHomeActivity, "选 SSTP 落地", IflyChain.landings(), "chain_landing") { recreate() } }
         })
         content.addView(statusCard)
