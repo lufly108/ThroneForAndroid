@@ -123,13 +123,25 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 	if network != N.NetworkTCP {
 		return nil, E.New("sstp: 只支持 tcp，收到 ", network)
 	}
-	if destination.IsFqdn() {
-		// gVisor 栈里没有 DNS，域名必须由路由层解析好再进来。
-		return nil, E.New("sstp: 目标是域名 ", destination.Fqdn, "，需要先经 dns 解析")
-	}
 	stack, err := o.ensureStack()
 	if err != nil {
 		return nil, err
+	}
+	if destination.IsFqdn() {
+		// gVisor 栈里没有 DNS，经隧道自己解析域名再拨号。
+		ips, err := stack.resolveA(ctx, destination.Fqdn)
+		if err != nil {
+			return nil, err
+		}
+		var lastErr error
+		for _, ip := range ips {
+			conn, err := stack.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), itoa(destination.Port)))
+			if err == nil {
+				return conn, nil
+			}
+			lastErr = err
+		}
+		return nil, lastErr
 	}
 	return stack.DialContext(ctx, "tcp", destination.String())
 }
