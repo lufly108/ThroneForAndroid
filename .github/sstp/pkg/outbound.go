@@ -5,6 +5,7 @@ package sstp
 import (
 	"context"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -169,7 +170,11 @@ func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 		if err != nil {
 			return nil, err
 		}
-		destination = M.SocksaddrFrom(ips[0], destination.Port)
+		ip4 := ips[0].To4()
+		if ip4 == nil {
+			return nil, E.New("sstp: 解析结果不是 IPv4")
+		}
+		destination = M.SocksaddrFrom(netip.AddrFrom4([4]byte(ip4)), destination.Port)
 	}
 	return stack.ListenPacket(ctx, destination.String())
 }
