@@ -142,6 +142,13 @@ python3 <<'PYEOF'
 import pathlib, re
 p = pathlib.Path("app/src/main/res/values/strings.xml")
 s = p.read_text()
+# 版本号顺延，方便区分每一版
+import pathlib as _pl
+_nb = _pl.Path('nb4a.properties')
+if _nb.exists():
+    _t = _nb.read_text()
+    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.2', _t)
+    _nb.write_text(_t)
 s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>iflybox\g<2>', s)
 s = re.sub(r'(<string name="app_name_long"[^>]*>)[^<]*(</string>)', r'\g<1>iflybox\g<2>', s)
 p.write_text(s)
