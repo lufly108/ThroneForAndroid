@@ -7,6 +7,7 @@ import io.nekohasekai.sagernet.outbound.QtStrings
 import io.nekohasekai.sagernet.outbound.SecurityInfo
 import io.nekohasekai.sagernet.outbound.SecurityLevel
 import io.nekohasekai.sagernet.outbound.json.JsonObject
+import io.nekohasekai.sagernet.outbound.link.LinkParser
 
 /**
  * sstp：SSTP(PPP over TLS) 隧道当出站用。
@@ -23,6 +24,35 @@ class Sstp : Outbound("sstp") {
     @JvmField var idle_timeout: String = ""
 
     override fun displayType(): String = "SSTP"
+
+    /**
+     * sstp://[user:pass@]host[:port][?insecure=1&sni=...&mtu=1400&idle_timeout=...][#name]
+     * 裸链接（无账号，如 VPN Gate 的 sstp://vpnXXXX.opengw.net:1918）默认 vpn/vpn + 跳过证书校验。
+     */
+    override fun parseFromLink(link: String): Boolean {
+        val url = LinkParser.parse(link)
+        if (!url.isValid) return false
+        val q = url.query
+        super.parseFromLink(url)
+        username = url.userName
+        password = url.password
+        if (q.has("username")) username = q.valueFully("username")
+        if (q.has("password")) password = q.valueFully("password")
+        if (username.isEmpty() && password.isEmpty()) {
+            username = "vpn"
+            password = "vpn"
+            insecure = true
+        }
+        if (q.has("sni")) server_name = QtStrings.trimmed(q.valueFully("sni"))
+        if (q.has("server_name")) server_name = QtStrings.trimmed(q.valueFully("server_name"))
+        if (q.has("insecure")) insecure = q.valueFully("insecure") in listOf("1", "true", "yes")
+        if (q.has("allowInsecure")) insecure = q.valueFully("allowInsecure") in listOf("1", "true", "yes")
+        if (q.has("mtu")) mtu = q.valueFully("mtu").toIntOrNull() ?: mtu
+        if (q.has("idle_timeout")) idle_timeout = q.valueFully("idle_timeout")
+        if (serverPort == 0) serverPort = 443
+        if (name.isEmpty()) name = server
+        return server.isNotEmpty()
+    }
 
     /** 自签证书很常见：跳过校验时明确标成 None，不冒充安全。 */
     override fun security(): SecurityInfo = SecurityInfo(

@@ -116,4 +116,18 @@ if s2 != s:
     print("[patch] okhttp 已锁回 5.4.0（兼容 compileSdk 36）")
 PYEOF
 
+
+# 注册 sstp:// 链接导入（批量导入/订阅）
+python3 <<'PYEOF'
+import pathlib
+p = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/outbound/OutboundFactory.kt")
+s = p.read_text()
+if '"sstp://"' not in s:
+    anchor = '        Protocol("openconnect", emptyList(), listOf("openconnect"), emptyList()),\n'
+    assert anchor in s, "PROTOCOLS 锚点没找到"
+    s = s.replace(anchor, anchor + '        Protocol("sstp", listOf("sstp://"), listOf("sstp"), emptyList()),\n', 1)
+    p.write_text(s)
+    print("[patch] OutboundFactory PROTOCOLS 已注册 sstp://")
+PYEOF
+
 echo "[patch] App 侧完成（含 SSTP 编辑页 UI）"
