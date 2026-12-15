@@ -223,7 +223,7 @@ class SstpLiteVpnService : VpnService() {
                     ?: throw IllegalStateException("TUN 建立失败（VPN 权限被占？）")
                 pfd = fd
                 SstpLiteState.log("TUN 已建立 $localIP")
-                Mobile.sstpLiteRun(fd.detachFd())
+                Mobile.sstpLiteRun(fd.fd)
             } catch (e: Exception) {
                 SstpLiteState.log("失败: ${e.message}")
                 SstpLiteState.setStatus("未连接")
@@ -279,7 +279,7 @@ class SstpLiteVpnService : VpnService() {
             this, 0, Intent(this, SstpLiteActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL)
+        return androidx.core.app.NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("iflybox SSTP 直连")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
