@@ -101,13 +101,17 @@ patch(
 # MainActivity：仪表盘点击 + ifly_nav 跳转（底部导航 配置/工具/分组）
 patch(
     "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
-    "            R.id.nav_sstp_lite -> {\n",
+    """            R.id.nav_sstp_lite -> {
+                startActivity(android.content.Intent(this, SstpLiteActivity::class.java))
+                binding.drawerLayout.closeNavigation()
+                return false
+            }
+""",
     """            R.id.nav_ifly_home -> {
                 startActivity(android.content.Intent(this, IflyHomeActivity::class.java))
                 binding.drawerLayout.closeNavigation()
                 return false
             }
-            R.id.nav_sstp_lite -> {
 """,
     "nav_ifly_home",
 )
