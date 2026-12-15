@@ -85,13 +85,22 @@ jobs:
       - name: Patch app (SSTP)
         run: bash .github/sstp/patch-app.sh
 
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: .signing/sstp.jks
+          key: sstp-signing-key-v1
+
       - name: Make signing key
         run: |
           set -euo pipefail
-          KS="$RUNNER_TEMP/sstp.jks"
+          mkdir -p .signing
+          KS="$PWD/.signing/sstp.jks"
           PASS=sstp-build-2026
-          keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" \
-            -alias sstp -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SSTP Build" > /dev/null
+          if [ ! -f "$KS" ]; then
+            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" \
+              -alias sstp -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SSTP Build" > /dev/null
+          fi
           { echo "SIGNING_KEYSTORE_B64=$(base64 -w0 "$KS")"
             echo "SIGNING_STORE_PASSWORD=$PASS"
             echo "SIGNING_KEY_ALIAS=sstp"
