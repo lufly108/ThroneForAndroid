@@ -504,7 +504,7 @@ class SstpLiteActivity : ThemedActivity() {
         })
         btnRow.addView(IflyUi.pillButton(this, "订阅更新").apply {
             layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@SstpLiteActivity, 48), 1f)
-            setOnClickListener { IflyUi.openMain(this@SstpLiteActivity, "configuration") }
+            setOnClickListener { startActivity(Intent(this@SstpLiteActivity, IflyConfigActivity::class.java)) }
         })
         landCard.addView(btnRow)
         content.addView(landCard)
