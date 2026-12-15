@@ -40,14 +40,14 @@ object IflyUi {
 
     fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(CARD, 24, ctx)
-        setPadding(dp(ctx, 20), dp(ctx, 18), dp(ctx, 20), dp(ctx, 18))
+        background = rounded(CARD, 28, ctx)
+        setPadding(dp(ctx, 18), dp(ctx, 16), dp(ctx, 18), dp(ctx, 16))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(ctx, 14) }
+        ).apply { bottomMargin = dp(ctx, 12) }
     }
 
-    fun title(ctx: Context, text: String, size: Float = 17f) = TextView(ctx).apply {
+    fun title(ctx: Context, text: String, size: Float = 16f) = TextView(ctx).apply {
         this.text = text
         textSize = size
         setTextColor(TEXT)
@@ -73,7 +73,7 @@ object IflyUi {
         textSize = 28f
         setTextColor(Color.WHITE)
         background = rounded(BLUE, 999, ctx)
-        layoutParams = LinearLayout.LayoutParams(dp(ctx, 84), dp(ctx, 84))
+        layoutParams = LinearLayout.LayoutParams(dp(ctx, 76), dp(ctx, 76))
         stateListAnimator = null
     }
 
@@ -204,7 +204,7 @@ class IflyHomeActivity : ThemedActivity() {
         }
         content.addView(TextView(this).apply {
             text = "仪表盘"
-            textSize = 30f
+            textSize = 28f
             setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, IflyUi.dp(this@IflyHomeActivity, 16))
@@ -230,7 +230,7 @@ class IflyHomeActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         nodeName = TextView(this).apply {
-            text = "未选择节点"; textSize = 22f; setTextColor(IflyUi.TEXT)
+            text = "未选择节点"; textSize = 24f; setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
         }
         leftCol.addView(nodeName)
@@ -276,7 +276,7 @@ class IflyHomeActivity : ThemedActivity() {
         fun speedBox(label: String): Triple<LinearLayout, TextView, TextView> {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = IflyUi.rounded(IflyUi.CHIP, 20, this@IflyHomeActivity)
+                background = IflyUi.rounded(IflyUi.CHIP, 18, this@IflyHomeActivity)
                 setPadding(IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14),
                     IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -284,7 +284,7 @@ class IflyHomeActivity : ThemedActivity() {
             }
             box.addView(IflyUi.muted(this, label))
             val rate = TextView(this).apply {
-                text = "0 B/s"; textSize = 26f; setTextColor(IflyUi.TEXT)
+                text = "0 B/s"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD; setTextColor(IflyUi.TEXT)
             }
             box.addView(rate)
             val total = IflyUi.muted(this, "累计 0 B", 12f)
@@ -300,7 +300,7 @@ class IflyHomeActivity : ThemedActivity() {
 
         // 连接方式分段
         val modeCard = IflyUi.card(this)
-        modeCard.addView(IflyUi.title(this, "连接方式"))
+        modeCard.addView(IflyUi.title(this, "出站模式"))
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
@@ -309,17 +309,18 @@ class IflyHomeActivity : ThemedActivity() {
             text = label
             textSize = 15f
             setTextColor(if (selected) Color.WHITE else IflyUi.TEXT)
-            background = IflyUi.rounded(if (selected) IflyUi.BLUE else IflyUi.CHIP, 999, this@IflyHomeActivity)
+            background = IflyUi.rounded(if (selected) IflyUi.BLUE else IflyUi.CHIP, 20, this@IflyHomeActivity)
+            minHeight = IflyUi.dp(this@IflyHomeActivity, 60)
             stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 6) }
             setOnClickListener { action() }
         }
-        modeRow.addView(modeBtn("SSTP直连", true) {
+        modeRow.addView(modeBtn("规则", false) { IflyUi.openMain(this, "configuration") })
+        modeRow.addView(modeBtn("全局", false) { IflyUi.openMain(this, "configuration") })
+        modeRow.addView(modeBtn("直连", true) {
             startActivity(Intent(this, SstpLiteActivity::class.java))
         })
-        modeRow.addView(modeBtn("链式/主服务", false) { IflyUi.openMain(this, "configuration") })
-        modeRow.addView(modeBtn("配置管理", false) { IflyUi.openMain(this, "group") })
         modeCard.addView(modeRow)
         content.addView(modeCard)
 
