@@ -20,12 +20,14 @@ import (
 // resolveDoH 经 DoH（dns.google / cloudflare-dns.com，IP 直连）解析 A 记录。
 // 国内普通 DNS 对 opengw.net 返回污染结果，必须走加密 DNS。
 func (o *Outbound) resolveDoH(ctx context.Context, fqdn string) ([]netip.Addr, error) {
-	// doh.pub（腾讯）国内可达且结果未污染；dns.google 直连常被墙，放后面兜底。
+	// 国外 DoH 结果可信；国内 DoH（阿里/腾讯）对 opengw 返回污染结果，放最后兜底。
 	servers := []struct{ ip, sni, path string }{
-		{"120.53.53.53", "doh.pub", "/dns-query?name=" + fqdn + "&type=A"},
-		{"1.12.12.12", "doh.pub", "/dns-query?name=" + fqdn + "&type=A"},
 		{"1.1.1.1", "cloudflare-dns.com", "/dns-query?name=" + fqdn + "&type=A"},
+		{"1.0.0.1", "cloudflare-dns.com", "/dns-query?name=" + fqdn + "&type=A"},
+		{"104.128.62.173", "doh.dns.sb", "/dns-query?name=" + fqdn + "&type=A"},
+		{"185.113.31.31", "dns.adguard-dns.com", "/resolve?name=" + fqdn + "&type=A"},
 		{"8.8.8.8", "dns.google", "/resolve?name=" + fqdn + "&type=A"},
+		{"120.53.53.53", "doh.pub", "/dns-query?name=" + fqdn + "&type=A"},
 	}
 	var lastErr error
 	for _, srv := range servers {
