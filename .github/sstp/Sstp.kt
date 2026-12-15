@@ -98,10 +98,10 @@ class Sstp : Outbound("sstp") {
         obj["type"] = "sstp"
         obj["server"] = server
         obj["server_port"] = if (serverPort == 0) 443 else serverPort
-        obj["username"] = username
-        obj["password"] = password
+        obj["username"] = username.ifEmpty { "vpn" }
+        obj["password"] = password.ifEmpty { "vpn" }
         if (server_name.isNotEmpty()) obj["server_name"] = server_name
-        obj["insecure"] = insecure
+        obj["insecure"] = insecure || username.isEmpty()
         obj["mtu"] = mtu
         if (idle_timeout.isNotEmpty()) obj["idle_timeout"] = idle_timeout
         obj.merge(dial.build(ctx))

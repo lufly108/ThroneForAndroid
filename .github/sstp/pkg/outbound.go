@@ -65,7 +65,12 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		options.ServerPort = 443
 	}
 	if options.Username == "" {
-		return nil, E.New("sstp: 缺少 username")
+		// VPN Gate 裸链接导入的存量配置可能没带账号，默认 vpn/vpn + 跳过证书校验。
+		options.Username = "vpn"
+		if options.Password == "" {
+			options.Password = "vpn"
+		}
+		options.Insecure = true
 	}
 	if options.MTU == 0 {
 		options.MTU = 1400
