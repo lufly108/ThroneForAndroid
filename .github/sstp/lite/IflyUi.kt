@@ -635,18 +635,23 @@ class IflyConfigActivity : ThemedActivity() {
             setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10),
                 IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10))
         }
-        pill.addView(TextView(this).apply {
-            text = "⟳"; textSize = 20f; gravity = Gravity.CENTER; includeFontPadding = false; setTextColor(IflyUi.TEXT)
+        pill.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_refresh); setColorFilter(IflyUi.TEXT)
+            layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 24), IflyUi.dp(this@IflyConfigActivity, 24))
             setOnClickListener { recreate() }
         })
-        pill.addView(TextView(this).apply {
-            text = "≡"; textSize = 20f; gravity = Gravity.CENTER; includeFontPadding = false; layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 40), ViewGroup.LayoutParams.WRAP_CONTENT); setTextColor(IflyUi.TEXT)
+        pill.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_sort); setColorFilter(IflyUi.TEXT)
+            layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 24), IflyUi.dp(this@IflyConfigActivity, 24))
+                .apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 16) }
             setOnClickListener { sortByName = !sortByName; recreate() }
         })
         head.addView(pill)
-        head.addView(TextView(this).apply {
-            text = "＋"; textSize = 22f; gravity = Gravity.CENTER; includeFontPadding = false; setTextColor(IflyUi.TEXT)
+        head.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_plus); setColorFilter(IflyUi.TEXT)
             background = IflyUi.rounded(IflyUi.CARD, 999, this@IflyConfigActivity)
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 12), IflyUi.dp(this@IflyConfigActivity, 12),
+                IflyUi.dp(this@IflyConfigActivity, 12), IflyUi.dp(this@IflyConfigActivity, 12))
             layoutParams = LinearLayout.LayoutParams(
                 IflyUi.dp(this@IflyConfigActivity, 48), IflyUi.dp(this@IflyConfigActivity, 48)
             ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
