@@ -13,10 +13,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import io.nekohasekai.sagernet.R
 import io.throneproj.mobile.Mobile
 import org.json.JSONObject
 
@@ -86,9 +88,13 @@ object IflyUi {
         ).apply { marginEnd = dp(ctx, 8) }
     }
 
-    /** 悬浮底部导航：仪表盘 / 代理(SSTP直连) / 配置 / 工具。selected: 0..3 */
+    /** 悬浮底部导航：仪表盘 / 代理(SSTP直连) / 配置 / 工具。selected: 0..3，矢量线条图标。 */
     fun bottomNav(activity: Activity, selected: Int): LinearLayout {
         val labels = listOf("仪表盘", "代理", "配置", "工具")
+        val icons = listOf(
+            R.drawable.ic_ifly_dashboard, R.drawable.ic_ifly_proxy,
+            R.drawable.ic_ifly_config, R.drawable.ic_ifly_tools
+        )
         val nav = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             background = rounded(CARD, 999, activity)
@@ -102,18 +108,14 @@ object IflyUi {
             elevation = dp(activity, 6).toFloat()
         }
         labels.forEachIndexed { i, label ->
-            val item = TextView(activity).apply {
-                text = label
+            val color = if (i == selected) BLUE else MUTED
+            val item = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                textSize = 14f
-                setPadding(0, dp(activity, 10), 0, dp(activity, 10))
+                setPadding(0, dp(activity, 6), 0, dp(activity, 6))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 if (i == selected) {
-                    setTextColor(BLUE)
-                    typeface = Typeface.DEFAULT_BOLD
                     background = rounded(Color.parseColor("#E3EEFF"), 999, activity)
-                } else {
-                    setTextColor(MUTED)
                 }
                 setOnClickListener {
                     if (i == selected) return@setOnClickListener
@@ -125,6 +127,18 @@ object IflyUi {
                     }
                 }
             }
+            item.addView(ImageView(activity).apply {
+                setImageResource(icons[i])
+                setColorFilter(color)
+                layoutParams = LinearLayout.LayoutParams(dp(activity, 24), dp(activity, 24))
+            })
+            item.addView(TextView(activity).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 12f
+                setTextColor(color)
+                if (i == selected) typeface = Typeface.DEFAULT_BOLD
+            })
             nav.addView(item)
         }
         return nav

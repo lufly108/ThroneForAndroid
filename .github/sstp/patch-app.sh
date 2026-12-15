@@ -169,6 +169,7 @@ PYEOF
 
 cp "$HERE/lite/IflyUi.kt" "app/src/main/java/io/nekohasekai/sagernet/ui/IflyUi.kt"
 cp "$HERE/lite/SstpLite.kt" "app/src/main/java/io/nekohasekai/sagernet/ui/SstpLite.kt"
+cp "$HERE"/lite/drawable/ic_ifly_*.xml "app/src/main/res/drawable/"
 python3 "$HERE/lite/patch-lite.py"
 echo "[patch] 极简 SSTP 直连页已接入"
 
