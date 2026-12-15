@@ -104,4 +104,16 @@ patch(
 )
 PY
 
+
+# okhttp 5.5.x 的 AAR metadata 要求 compileSdk>=37，项目是 36，锁回 5.4.0
+python3 <<'PYEOF'
+import pathlib, re
+p = pathlib.Path("app/build.gradle.kts")
+s = p.read_text()
+s2 = re.sub(r'com\.squareup\.okhttp3:okhttp:5\.[5-9][^"]*', 'com.squareup.okhttp3:okhttp:5.4.0', s)
+if s2 != s:
+    p.write_text(s2)
+    print("[patch] okhttp 已锁回 5.4.0（兼容 compileSdk 36）")
+PYEOF
+
 echo "[patch] App 侧完成（含 SSTP 编辑页 UI）"
