@@ -49,7 +49,7 @@ object SstpLiteState {
         uiCallback?.invoke()
     }
 
-    fun setStatus(s: String) {
+    fun updateStatus(s: String) {
         status = s
         uiCallback?.invoke()
     }
@@ -189,15 +189,15 @@ class SstpLiteVpnService : VpnService() {
         val pass = intent.getStringExtra("password") ?: "vpn"
         startForeground(NOTIF_ID, buildNotification("SSTP 直连连接中…"))
         SstpLiteState.running = true
-        SstpLiteState.setStatus("连接中…")
+        SstpLiteState.updateStatus("连接中…")
         thread(name = "sstp-lite") {
             try {
                 val protector = SstpLiteProtector { fd -> protect(fd) }
                 val listener = object : SstpLiteListener {
                     override fun onLog(msg: String) = SstpLiteState.log(msg)
                     override fun onState(state: String) {
-                        if (state == "connected") SstpLiteState.setStatus("已连接（直连）")
-                        if (state == "disconnected") SstpLiteState.setStatus("未连接")
+                        if (state == "connected") SstpLiteState.updateStatus("已连接（直连）")
+                        if (state == "disconnected") SstpLiteState.updateStatus("未连接")
                     }
                 }
                 val json = Mobile.sstpLiteConnect(host, port, user, pass, protector, listener)
@@ -226,7 +226,7 @@ class SstpLiteVpnService : VpnService() {
                 Mobile.sstpLiteRun(fd.fd)
             } catch (e: Exception) {
                 SstpLiteState.log("失败: ${e.message}")
-                SstpLiteState.setStatus("未连接")
+                SstpLiteState.updateStatus("未连接")
             } finally {
                 SstpLiteState.running = false
                 try {
@@ -247,7 +247,7 @@ class SstpLiteVpnService : VpnService() {
             } catch (_: Exception) {
             }
         }
-        SstpLiteState.setStatus("未连接")
+        SstpLiteState.updateStatus("未连接")
         SstpLiteState.running = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
