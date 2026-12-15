@@ -105,7 +105,7 @@ func handshakeOnce(ctx context.Context, o HandshakeOptions) (*Conn, error) {
 	}
 
 	sni := o.ServerName
-	if sni == "" {
+	if sni == "" && net.ParseIP(o.Host) == nil {
 		sni = o.Host
 	}
 	if sni == "\x00none" {

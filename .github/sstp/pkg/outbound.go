@@ -133,8 +133,10 @@ func (o *Outbound) ensureStack() (*Stack, error) {
 		Username:   o.opts.Username,
 		Password:   o.opts.Password,
 		Insecure:   o.opts.Insecure,
-		Timeout:    20 * time.Second,
+		Timeout:    12 * time.Second,
 		DialFunc: func(ctx context.Context, addr string) (net.Conn, error) {
+			ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
 			host, portStr, err := net.SplitHostPort(addr)
 			if err != nil {
 				return nil, err
