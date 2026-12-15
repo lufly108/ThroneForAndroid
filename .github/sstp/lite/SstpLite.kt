@@ -331,7 +331,7 @@ class SstpLiteActivity : ThemedActivity() {
             setPadding(0, 0, 0, IflyUi.dp(this@SstpLiteActivity, 6))
         })
         content.addView(IflyUi.muted(this,
-            "独立直连通道，不经 sing-box 路由/DNS。与主服务二选一，连接时自动停主服务。").apply {
+            "独立直连通道，全局模式（国内国外都走隧道）。分流（国内直连/国外代理）请用主服务规则模式。与主服务二选一，连接时自动停主服务。").apply {
             setPadding(0, 0, 0, IflyUi.dp(this@SstpLiteActivity, 14))
         })
 
