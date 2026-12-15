@@ -115,7 +115,19 @@ patch(
 """,
     "nav_ifly_home",
 )
-patch(
+# ifly_nav 初始跳转：整块替换（不能用半锚点插入，会重复 if 头）
+def _replace(path, old, new, marker):
+    pp = pathlib.Path(path)
+    ss = pp.read_text()
+    if marker in ss:
+        print(f"[patch] {path} 已有 {marker}，跳过")
+        return
+    assert old in ss, f"{path} 没找到替换块"
+    pp.write_text(ss.replace(old, new, 1))
+    print(f"[patch] {path} 已替换 {marker}")
+
+
+_replace(
     "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
     """        if (savedInstanceState == null) {
             displayFragmentWithId(R.id.nav_configuration)
@@ -144,7 +156,6 @@ patch(
             "settings" -> displayFragmentWithId(R.id.nav_settings)
             "configuration" -> displayFragmentWithId(R.id.nav_configuration)
         }
-        handleImportIntent(intent)
 """,
     'ifly_nav_new_intent',
 )
