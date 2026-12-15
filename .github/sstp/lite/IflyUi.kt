@@ -182,7 +182,7 @@ object IflyUi {
                         0 -> activity.startActivity(Intent(activity, IflyHomeActivity::class.java))
                         1 -> activity.startActivity(Intent(activity, SstpLiteActivity::class.java))
                         2 -> activity.startActivity(Intent(activity, IflyConfigActivity::class.java))
-                        3 -> openMain(activity, "tools")
+                        3 -> activity.startActivity(Intent(activity, IflyToolsActivity::class.java))
                     }
                 }
             }
@@ -650,7 +650,7 @@ class IflyConfigActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 IflyUi.dp(this@IflyConfigActivity, 48), IflyUi.dp(this@IflyConfigActivity, 48)
             ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
-            setOnClickListener { IflyUi.openMain(this@IflyConfigActivity, "configuration") }
+            setOnClickListener { showAddSubscription() }
         })
         content.addView(head)
         content.addView(View(this).apply {
@@ -727,6 +727,98 @@ class IflyConfigActivity : ThemedActivity() {
         scroll.addView(content)
         root.addView(scroll)
         root.addView(IflyUi.bottomNav(this, 2))
+        setContentView(root)
+    }
+
+    private fun showAddSubscription() {
+        val nameInput = android.widget.EditText(this).apply { hint = "名称" }
+        val urlInput = android.widget.EditText(this).apply { hint = "订阅链接 https://…" }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 20), 0, IflyUi.dp(this@IflyConfigActivity, 20), 0)
+            addView(nameInput); addView(urlInput)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("添加订阅")
+            .setView(box)
+            .setPositiveButton("添加") { _, _ ->
+                try {
+                    val url = urlInput.text.toString().trim()
+                    if (url.isEmpty()) {
+                        Toast.makeText(this, "链接不能为空", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val dao = io.nekohasekai.sagernet.database.SagerDatabase.groupDao
+                        val group = io.nekohasekai.sagernet.database.ProxyGroup(
+                            name = nameInput.text.toString().trim().ifEmpty { "订阅" },
+                            url = url, displayOrder = dao.nextDisplayOrder()
+                        )
+                        val id = dao.insert(group)
+                        io.nekohasekai.sagernet.database.GroupRepo.setCurrent(id)
+                        Toast.makeText(this, "已添加，点刷新更新节点", Toast.LENGTH_LONG).show()
+                        recreate()
+                    }
+                } catch (e: Throwable) {
+                    Toast.makeText(this, "添加失败: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+}
+
+/** 工具页（新界面）：入口卡片，点卡进旧下级页，底栏保留。 */
+class IflyToolsActivity : ThemedActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        IflyUi.load(this)
+        IflyUi.applyStatusBar(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
+        }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(IflyUi.dp(this@IflyToolsActivity, 16), IflyUi.dp(this@IflyToolsActivity, 44),
+                IflyUi.dp(this@IflyToolsActivity, 16), IflyUi.dp(this@IflyToolsActivity, 8))
+        }
+        content.addView(TextView(this).apply {
+            text = "工具"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(IflyUi.TEXT)
+            setPadding(0, 0, 0, IflyUi.dp(this@IflyToolsActivity, 16))
+        })
+        val entries = listOf(
+            Triple("路由", "国内直连 · 国外代理", "route"),
+            Triple("DNS", "远程/直连解析", "settings"),
+            Triple("测速", "延迟与速度测试", "configuration"),
+            Triple("日志", "连接日志", "logcat"),
+            Triple("备份", "导入导出配置", "backup"),
+            Triple("设置", "主题 · 通用", "settings"),
+        )
+        for ((name, sub, nav) in entries) {
+            val card = IflyUi.card(this)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(IflyUi.title(this@IflyToolsActivity, name, 18f))
+                addView(IflyUi.muted(this@IflyToolsActivity, sub, 14f).apply {
+                    setPadding(0, IflyUi.dp(this@IflyToolsActivity, 4), 0, 0)
+                })
+            })
+            row.addView(TextView(this).apply {
+                text = "›"; textSize = 28f; setTextColor(IflyUi.MUTED)
+            })
+            card.addView(row)
+            card.setOnClickListener { IflyUi.openMain(this, nav) }
+            content.addView(card)
+        }
+        scroll.addView(content)
+        root.addView(scroll)
+        root.addView(IflyUi.bottomNav(this, 3))
         setContentView(root)
     }
 }

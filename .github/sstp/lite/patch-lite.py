@@ -192,3 +192,31 @@ patch(
 """,
     "IflyConfigActivity",
 )
+
+# 工具页 Activity + ifly_nav 日志/备份映射
+patch(
+    "app/src/main/AndroidManifest.xml",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyConfigActivity"
+            android:configChanges="uiMode"
+            android:label="配置" />
+""",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyToolsActivity"
+            android:configChanges="uiMode"
+            android:label="工具" />
+""",
+    "IflyToolsActivity",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    """            "configuration" -> displayFragmentWithId(R.id.nav_configuration)
+        }
+""",
+    """            "configuration" -> displayFragmentWithId(R.id.nav_configuration)
+            "logcat" -> displayFragmentWithId(R.id.nav_logcat)
+            "backup" -> displayFragmentWithId(R.id.nav_tools)
+        }
+""",
+    "ifly_nav_logcat",
+)
