@@ -515,11 +515,13 @@ class IflyHomeActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        try { svcConn.connect(this, svcCallback) } catch (_: Throwable) {}
         handler.post(ticker)
     }
 
     override fun onPause() {
         handler.removeCallbacks(ticker)
+        try { svcConn.disconnect(this) } catch (_: Throwable) {}
         super.onPause()
     }
 
@@ -529,8 +531,31 @@ class IflyHomeActivity : ThemedActivity() {
         connector.onActivityResult(requestCode, resultCode)
     }
 
+    private val svcConn = io.nekohasekai.sagernet.bg.SagerConnection(
+        io.nekohasekai.sagernet.bg.SagerConnection.CONNECTION_ID_TILE, true
+    )
+    private val svcCallback = object : io.nekohasekai.sagernet.bg.SagerConnection.Callback {
+        override fun stateChanged(
+            state: io.nekohasekai.sagernet.bg.BaseService.State, profileName: String?, msg: String?
+        ) {
+            io.nekohasekai.sagernet.database.DataStore.serviceState = state
+            if (!msg.isNullOrEmpty()) Toast.makeText(this@IflyHomeActivity, msg, Toast.LENGTH_LONG).show()
+            refresh()
+        }
+        override fun onServiceConnected(service: io.nekohasekai.sagernet.aidl.ISagerNetService) {}
+        override fun onServiceDisconnected() { refresh() }
+    }
+
     private fun toggle() {
-        Toast.makeText(this, IflyChain.toggle(this), Toast.LENGTH_SHORT).show()
+        // 点击立即反馈，再执行；异常也提示，绝不没反应
+        statusChip.text = "处理中…"
+        bigBtn.isEnabled = false
+        val msg = try { IflyChain.toggle(this) } catch (e: Throwable) {
+            "连接失败: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        statusChip.text = msg
+        handler.postDelayed({ bigBtn.isEnabled = true; refresh() }, 1500)
     }
 
     private fun refresh() {

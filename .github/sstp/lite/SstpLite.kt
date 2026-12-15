@@ -210,20 +210,38 @@ object IflyChain {
             val chain = io.nekohasekai.sagernet.outbound.types.Chain().apply {
                 name = "ifly 链式"; list = arrayListOf(f, l)
             }
-            val entity = io.nekohasekai.sagernet.database.ProxyEntity(groupId = 0).putOutbound(chain)
-            io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.addProxy(entity)
+            // gid=0 违反 profiles->groups 外键会抛 SQLiteConstraintException，必须用当前分组
+            val gid = io.nekohasekai.sagernet.database.GroupRepo.currentId()
+            val dao = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
+            val entity = io.nekohasekai.sagernet.database.ProxyEntity(
+                groupId = gid, userOrder = dao.nextOrder(gid)
+            ).putOutbound(chain)
+            dao.addProxy(entity)
         }
         io.nekohasekai.sagernet.database.DataStore.selectedProxy = id
         return id
     }
-    fun toggle(ctx: android.content.Context): String {
+    /** 点击必有反馈：任何异常都转成提示文字，绝不静默。 */
+    fun toggle(ctx: android.content.Context): String = try {
         val state = io.nekohasekai.sagernet.database.DataStore.serviceState
-        return if (state.canStop) {
+        if (state.canStop) {
             io.nekohasekai.sagernet.SagerNet.stopService(); "已断开链式"
+        } else if (fronts().isEmpty()) {
+            "没有前置节点，先到配置页导入 VLESS"
+        } else if (landings().isEmpty()) {
+            "没有 SSTP 落地节点，先导入 SSTP 节点"
+        } else if (ensureChain(ctx) < 0) {
+            "先选前置和 SSTP 落地节点"
         } else {
-            if (ensureChain(ctx) < 0) "先选前置和 SSTP 落地节点"
-            else { io.nekohasekai.sagernet.SagerNet.startService(); "链式连接中…" }
+            // 经 VpnRequestActivity 启动：处理 VPN 权限弹窗（直接 startService 无权限会静默失败）
+            ctx.startActivity(
+                android.content.Intent(ctx, VpnRequestActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            "链式连接中…"
         }
+    } catch (e: Throwable) {
+        "连接失败: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
     }
     fun pick(ctx: android.content.Context, title: String, items: List<io.nekohasekai.sagernet.database.ProxyEntity>,
              key: String, done: () -> Unit) {
@@ -434,7 +452,7 @@ class SstpLiteActivity : ThemedActivity() {
         left.addView(statusChip)
         row.addView(left)
         bigBtn = IflyUi.bigRoundButton(this)
-        bigBtn.setOnClickListener { Toast.makeText(this, IflyChain.toggle(this), Toast.LENGTH_SHORT).show() }
+        bigBtn.setOnClickListener { Toast.makeText(this, IflyChain.toggle(this), Toast.LENGTH_LONG).show() }
         row.addView(bigBtn)
         statusCard.addView(row)
         content.addView(statusCard)
