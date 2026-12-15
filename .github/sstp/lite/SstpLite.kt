@@ -69,6 +69,11 @@ data class SstpLiteNode(
             return SstpLiteNode(p[0], p[1], p[2].toIntOrNull() ?: 443, p[3], p[4])
         }
 
+        /** 从整段粘贴文本提取全部 sstp:// 链接（容忍换行丢失/空格拼接）。 */
+        fun parseAll(text: String): List<SstpLiteNode> =
+            Regex("sstp://\\S+?(?=sstp://|\\s|$)").findAll(text)
+                .mapNotNull { parseLink(it.value.trim().trimEnd(',', ';')) }.toList()
+
         fun parseLink(link: String): SstpLiteNode? {
             var s = link.trim()
             if (!s.startsWith("sstp://")) return null
@@ -473,10 +478,9 @@ class SstpLiteActivity : ThemedActivity() {
             .setTitle("导入 SSTP 节点")
             .setView(input)
             .setPositiveButton("导入") { _, _ ->
-                var added = 0
-                input.text.toString().lines().forEach { line ->
-                    SstpLiteNode.parseLink(line)?.let { nodes.add(it); added++ }
-                }
+                val parsed = SstpLiteNode.parseAll(input.text.toString())
+                nodes.addAll(parsed)
+                val added = parsed.size
                 SstpLiteStore.saveNodes(this, nodes)
                 refreshList()
                 Toast.makeText(this, "已导入 $added 个节点", Toast.LENGTH_SHORT).show()
