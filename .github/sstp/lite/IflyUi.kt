@@ -335,12 +335,32 @@ class IflyHomeActivity : ThemedActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 6) }
             }
-            box.addView(IflyUi.muted(this, label))
+            // 左边缘严格对齐：同一 padding、gravity START、无 font padding
+            box.addView(IflyUi.muted(this, label, 14f).apply {
+                gravity = Gravity.START
+                includeFontPadding = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            })
             val rate = TextView(this).apply {
-                text = "0 B/s"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD; setTextColor(IflyUi.TEXT)
+                text = "0 B/s"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(IflyUi.TEXT)
+                gravity = Gravity.START
+                includeFontPadding = false
+                setPadding(0, IflyUi.dp(this@IflyHomeActivity, 6), 0, IflyUi.dp(this@IflyHomeActivity, 4))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
             }
             box.addView(rate)
-            val total = IflyUi.muted(this, "累计 0 B", 12f)
+            val total = IflyUi.muted(this, "累计 0 B", 12f).apply {
+                gravity = Gravity.START
+                includeFontPadding = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
             box.addView(total)
             return Triple(box, rate, total)
         }
