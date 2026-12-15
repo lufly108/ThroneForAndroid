@@ -273,8 +273,26 @@ class IflyHomeActivity : ThemedActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 8), 0, 0)
         }
-        chipRow.addView(IflyUi.chip(this, "SSTP 直连"))
+        chipRow.addView(IflyUi.chip(this, "住宅"))
+        chipRow.addView(IflyUi.chip(this, "质量 优").apply {
+            setTextColor(Color.parseColor("#166534"))
+            background = IflyUi.rounded(Color.parseColor("#86EFAC"), 999, this@IflyHomeActivity)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = IflyUi.dp(this@IflyHomeActivity, 8) }
+        })
         leftCol.addView(chipRow)
+        midRow.addView(TextView(this).apply {
+            text = "JP"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(IflyUi.MUTED)
+            typeface = Typeface.DEFAULT_BOLD
+            background = IflyUi.rounded(IflyUi.CHIP, 16, this@IflyHomeActivity)
+            layoutParams = LinearLayout.LayoutParams(
+                IflyUi.dp(this@IflyHomeActivity, 52), IflyUi.dp(this@IflyHomeActivity, 52)
+            ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 12) }
+        })
         midRow.addView(leftCol)
         bigBtn = IflyUi.bigRoundButton(this)
         bigBtn.setOnClickListener { toggle() }
@@ -294,7 +312,7 @@ class IflyHomeActivity : ThemedActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        srvCol.addView(IflyUi.muted(this, "服务器"))
+        srvCol.addView(IflyUi.muted(this, "组织"))
         nodeServer = IflyUi.title(this, "—", 15f)
         srvCol.addView(nodeServer)
         infoRow.addView(srvCol)
@@ -340,23 +358,39 @@ class IflyHomeActivity : ThemedActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
         }
-        fun modeBtn(label: String, selected: Boolean, action: () -> Unit) = Button(this).apply {
-            text = label
-            textSize = 15f
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setPadding(0, 0, 0, 0)
-            setTextColor(if (selected) Color.WHITE else IflyUi.TEXT)
-            background = IflyUi.rounded(if (selected) IflyUi.BLUE else IflyUi.CHIP, 20, this@IflyHomeActivity)
-            minHeight = IflyUi.dp(this@IflyHomeActivity, 60)
-            stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 6) }
-            setOnClickListener { action() }
+        fun modeBtn(label: String, icon: Int, selected: Boolean, action: () -> Unit): LinearLayout {
+            val color = if (selected) Color.WHITE else IflyUi.TEXT
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = IflyUi.rounded(
+                    if (selected) IflyUi.BLUE else IflyUi.CHIP, 20, this@IflyHomeActivity
+                )
+                minimumHeight = IflyUi.dp(this@IflyHomeActivity, 64)
+                setPadding(0, IflyUi.dp(this@IflyHomeActivity, 10), 0, IflyUi.dp(this@IflyHomeActivity, 10))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 6) }
+                setOnClickListener { action() }
+                addView(ImageView(this@IflyHomeActivity).apply {
+                    setImageResource(icon)
+                    setColorFilter(color)
+                    layoutParams = LinearLayout.LayoutParams(
+                        IflyUi.dp(this@IflyHomeActivity, 22), IflyUi.dp(this@IflyHomeActivity, 22)
+                    )
+                })
+                addView(TextView(this@IflyHomeActivity).apply {
+                    text = label
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setTextColor(color)
+                    setPadding(0, IflyUi.dp(this@IflyHomeActivity, 4), 0, 0)
+                })
+            }
         }
-        modeRow.addView(modeBtn("规则", false) { IflyUi.openMain(this, "configuration") })
-        modeRow.addView(modeBtn("全局", false) { IflyUi.openMain(this, "configuration") })
-        modeRow.addView(modeBtn("直连", true) {
+        modeRow.addView(modeBtn("规则", R.drawable.ic_ifly_rule, false) { IflyUi.openMain(this, "configuration") })
+        modeRow.addView(modeBtn("全局", R.drawable.ic_ifly_global, false) { IflyUi.openMain(this, "configuration") })
+        modeRow.addView(modeBtn("直连", R.drawable.ic_ifly_direct, true) {
             startActivity(Intent(this, SstpLiteActivity::class.java))
         })
         modeCard.addView(modeRow)
@@ -446,7 +480,7 @@ class IflyHomeActivity : ThemedActivity() {
 
     private fun refresh() {
         val node = SstpLiteStore.selectedNode(this)
-        nodeName.text = node?.name ?: "未选择节点"
+        nodeName.text = node?.let { if (it.host.matches(Regex("[0-9.]+"))) it.host else it.name } ?: "未选择节点"
         nodeServer.text = node?.let { "${it.host}:${it.port}" } ?: "—"
         configSummary.text = "SSTP 直连节点 ${SstpLiteStore.nodes(this).size} 个 · 点此管理"
         val running = SstpLiteState.running
