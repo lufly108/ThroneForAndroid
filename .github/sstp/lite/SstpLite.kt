@@ -302,7 +302,7 @@ class SstpLiteActivity : ThemedActivity() {
     private lateinit var statusChip: TextView
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
-    private lateinit var bigBtn: Button
+    private lateinit var bigBtn: android.widget.ImageButton
     private lateinit var connector: SstpLiteConnector
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -352,7 +352,7 @@ class SstpLiteActivity : ThemedActivity() {
         }
         left.addView(statusChip)
         row.addView(left)
-        bigBtn = IflyUi.bigRoundButton(this, "▶")
+        bigBtn = IflyUi.bigRoundButton(this)
         bigBtn.setOnClickListener { connector.toggle(nodes.getOrNull(selected)) }
         row.addView(bigBtn)
         statusCard.addView(row)
@@ -447,7 +447,7 @@ class SstpLiteActivity : ThemedActivity() {
 
     private fun refreshStatus() {
         statusChip.text = SstpLiteState.status
-        bigBtn.text = if (SstpLiteState.running) "■" else "▶"
+        bigBtn.setColorFilter(if (SstpLiteState.running) IflyUi.BLUE else IflyUi.MUTED)
         synchronized(SstpLiteState.logs) {
             logView.text = SstpLiteState.logs.joinToString("\n")
         }

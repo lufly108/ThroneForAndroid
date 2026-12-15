@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -68,12 +69,14 @@ object IflyUi {
         setPadding(dp(ctx, 12), dp(ctx, 4), dp(ctx, 12), dp(ctx, 4))
     }
 
-    fun bigRoundButton(ctx: Context, text: String) = Button(ctx).apply {
-        this.text = text
-        textSize = 28f
-        setTextColor(Color.WHITE)
-        background = rounded(BLUE, 999, ctx)
-        layoutParams = LinearLayout.LayoutParams(dp(ctx, 76), dp(ctx, 76))
+    /** B 电源环连接按钮（矢量，尺寸适中）。 */
+    fun bigRoundButton(ctx: Context) = ImageButton(ctx).apply {
+        setImageResource(R.drawable.ic_ifly_power)
+        setColorFilter(MUTED)
+        background = rounded(CHIP, 999, ctx)
+        setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), dp(ctx, 14))
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(ctx, 68), dp(ctx, 68))
         stateListAnimator = null
     }
 
@@ -171,7 +174,7 @@ class IflyHomeActivity : ThemedActivity() {
     private lateinit var upTotal: TextView
     private lateinit var downTotal: TextView
     private lateinit var configSummary: TextView
-    private lateinit var bigBtn: Button
+    private lateinit var bigBtn: ImageButton
     private val handler = Handler(Looper.getMainLooper())
     private var lastUp = 0L
     private var lastDown = 0L
@@ -241,7 +244,7 @@ class IflyHomeActivity : ThemedActivity() {
         chipRow.addView(IflyUi.chip(this, "SSTP 直连"))
         leftCol.addView(chipRow)
         midRow.addView(leftCol)
-        bigBtn = IflyUi.bigRoundButton(this, "▶")
+        bigBtn = IflyUi.bigRoundButton(this)
         bigBtn.setOnClickListener { toggle() }
         midRow.addView(bigBtn)
         statusCard.addView(midRow)
@@ -375,7 +378,7 @@ class IflyHomeActivity : ThemedActivity() {
         configSummary.text = "SSTP 直连节点 ${SstpLiteStore.nodes(this).size} 个 · 点此管理"
         val running = SstpLiteState.running
         statusChip.text = if (running) SstpLiteState.status else "未运行"
-        bigBtn.text = if (running) "■" else "▶"
+        bigBtn.setColorFilter(if (running) IflyUi.BLUE else IflyUi.MUTED)
         try {
             val obj = JSONObject(Mobile.sstpLiteStats())
             val up = obj.optLong("up"); val down = obj.optLong("down")
