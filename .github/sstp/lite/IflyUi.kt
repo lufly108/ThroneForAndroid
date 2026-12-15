@@ -60,6 +60,15 @@ object IflyUi {
         load(ctx)
     }
 
+    /** 状态栏图标颜色跟随主题：浅色底深色图标，深空黑浅色图标。 */
+    fun applyStatusBar(activity: Activity) {
+        try {
+            val dark = themeIndex(activity) == THEMES.lastIndex
+            androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .isAppearanceLightStatusBars = !dark
+        } catch (_: Throwable) {}
+    }
+
     fun themeIndex(ctx: Context) = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
         .getInt("theme", 0).coerceIn(THEMES.indices)
 
@@ -237,6 +246,7 @@ class IflyHomeActivity : ThemedActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         IflyUi.load(this)
+        IflyUi.applyStatusBar(this)
         connector = SstpLiteConnector(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -566,6 +576,7 @@ class IflyConfigActivity : ThemedActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         IflyUi.load(this)
+        IflyUi.applyStatusBar(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
         }

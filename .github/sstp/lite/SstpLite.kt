@@ -376,6 +376,7 @@ class SstpLiteActivity : ThemedActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         IflyUi.load(this)
+        IflyUi.applyStatusBar(this)
         connector = SstpLiteConnector(this)
         loadNodes()
 
