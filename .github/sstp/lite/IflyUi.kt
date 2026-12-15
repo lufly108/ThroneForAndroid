@@ -343,6 +343,9 @@ class IflyHomeActivity : ThemedActivity() {
         fun modeBtn(label: String, selected: Boolean, action: () -> Unit) = Button(this).apply {
             text = label
             textSize = 15f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(0, 0, 0, 0)
             setTextColor(if (selected) Color.WHITE else IflyUi.TEXT)
             background = IflyUi.rounded(if (selected) IflyUi.BLUE else IflyUi.CHIP, 20, this@IflyHomeActivity)
             minHeight = IflyUi.dp(this@IflyHomeActivity, 60)
