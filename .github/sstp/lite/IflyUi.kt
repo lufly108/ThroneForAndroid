@@ -92,6 +92,20 @@ object IflyUi {
         setTextColor(MUTED)
     }
 
+    /** 卡片标题行：小图标 + 标题（FlClash 风格）。 */
+    fun sectionHeader(ctx: Context, icon: Int, text: String): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(ctx).apply {
+                setImageResource(icon)
+                setColorFilter(TEXT)
+                layoutParams = LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20))
+                    .apply { marginEnd = dp(ctx, 8) }
+            })
+            addView(title(ctx, text))
+        }
+
     fun chip(ctx: Context, text: String) = TextView(ctx).apply {
         this.text = text
         textSize = 12f
@@ -126,8 +140,8 @@ object IflyUi {
     fun bottomNav(activity: Activity, selected: Int): LinearLayout {
         val labels = listOf("仪表盘", "代理", "配置", "工具")
         val icons = listOf(
-            R.drawable.ic_ifly_dashboard, R.drawable.ic_ifly_proxy,
-            R.drawable.ic_ifly_config, R.drawable.ic_ifly_tools
+            R.drawable.ic_ifly_grid, R.drawable.ic_ifly_global,
+            R.drawable.ic_ifly_doc, R.drawable.ic_ifly_briefcase
         )
         val nav = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -248,6 +262,13 @@ class IflyHomeActivity : ThemedActivity() {
         // 状态卡
         val statusCard = IflyUi.card(this)
         val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        statusRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_pulse)
+            setColorFilter(IflyUi.TEXT)
+            layoutParams = LinearLayout.LayoutParams(
+                IflyUi.dp(this@IflyHomeActivity, 20), IflyUi.dp(this@IflyHomeActivity, 20)
+            ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 8) }
+        })
         statusRow.addView(IflyUi.title(this, "状态").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -321,7 +342,7 @@ class IflyHomeActivity : ThemedActivity() {
 
         // 网络速度双卡
         val speedCard = IflyUi.card(this)
-        speedCard.addView(IflyUi.title(this, "网络速度"))
+        speedCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_pulse, "网络速度"))
         val speedRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
@@ -373,7 +394,7 @@ class IflyHomeActivity : ThemedActivity() {
 
         // 连接方式分段
         val modeCard = IflyUi.card(this)
-        modeCard.addView(IflyUi.title(this, "出站模式"))
+        modeCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_direct, "出站模式"))
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
@@ -418,7 +439,7 @@ class IflyHomeActivity : ThemedActivity() {
 
         // 主题卡（六套配色可切换，持久化）
         val themeCard = IflyUi.card(this)
-        themeCard.addView(IflyUi.title(this, "主题"))
+        themeCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_grid, "主题"))
         val themeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
@@ -456,7 +477,7 @@ class IflyHomeActivity : ThemedActivity() {
 
         // 配置卡
         val configCard = IflyUi.card(this)
-        configCard.addView(IflyUi.title(this, "配置"))
+        configCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_doc, "配置"))
         configSummary = IflyUi.muted(this, "", 14f).apply {
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 8), 0, 0)
         }
