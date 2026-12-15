@@ -1,0 +1,384 @@
+package io.nekohasekai.sagernet.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import io.throneproj.mobile.Mobile
+import org.json.JSONObject
+
+/** FlClash 骨架档视觉：浅灰底、白卡片、蓝色强调、悬浮底部导航。 */
+object IflyUi {
+    val BG = Color.parseColor("#F2F3F5")
+    val CARD = Color.WHITE
+    val BLUE = Color.parseColor("#1677FF")
+    val TEXT = Color.parseColor("#1A1D21")
+    val MUTED = Color.parseColor("#8A8F98")
+    val CHIP = Color.parseColor("#EEF0F3")
+
+    fun dp(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
+
+    fun rounded(color: Int, radiusDp: Int, ctx: Context) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(ctx, radiusDp).toFloat()
+    }
+
+    fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(CARD, 24, ctx)
+        setPadding(dp(ctx, 20), dp(ctx, 18), dp(ctx, 20), dp(ctx, 18))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(ctx, 14) }
+    }
+
+    fun title(ctx: Context, text: String, size: Float = 17f) = TextView(ctx).apply {
+        this.text = text
+        textSize = size
+        setTextColor(TEXT)
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    fun muted(ctx: Context, text: String, size: Float = 13f) = TextView(ctx).apply {
+        this.text = text
+        textSize = size
+        setTextColor(MUTED)
+    }
+
+    fun chip(ctx: Context, text: String) = TextView(ctx).apply {
+        this.text = text
+        textSize = 12f
+        setTextColor(MUTED)
+        background = rounded(CHIP, 999, ctx)
+        setPadding(dp(ctx, 12), dp(ctx, 4), dp(ctx, 12), dp(ctx, 4))
+    }
+
+    fun bigRoundButton(ctx: Context, text: String) = Button(ctx).apply {
+        this.text = text
+        textSize = 28f
+        setTextColor(Color.WHITE)
+        background = rounded(BLUE, 999, ctx)
+        layoutParams = LinearLayout.LayoutParams(dp(ctx, 84), dp(ctx, 84))
+        stateListAnimator = null
+    }
+
+    fun pillButton(ctx: Context, text: String, primary: Boolean = false) = Button(ctx).apply {
+        this.text = text
+        textSize = 14f
+        setTextColor(if (primary) Color.WHITE else TEXT)
+        background = rounded(if (primary) BLUE else CHIP, 999, ctx)
+        stateListAnimator = null
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(ctx, 8) }
+    }
+
+    /** 悬浮底部导航：仪表盘 / 代理(SSTP直连) / 配置 / 工具。selected: 0..3 */
+    fun bottomNav(activity: Activity, selected: Int): LinearLayout {
+        val labels = listOf("仪表盘", "代理", "配置", "工具")
+        val nav = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(CARD, 999, activity)
+            setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = dp(activity, 16); rightMargin = dp(activity, 16)
+                bottomMargin = dp(activity, 12); topMargin = dp(activity, 4)
+            }
+            elevation = dp(activity, 6).toFloat()
+        }
+        labels.forEachIndexed { i, label ->
+            val item = TextView(activity).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setPadding(0, dp(activity, 10), 0, dp(activity, 10))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                if (i == selected) {
+                    setTextColor(BLUE)
+                    typeface = Typeface.DEFAULT_BOLD
+                    background = rounded(Color.parseColor("#E3EEFF"), 999, activity)
+                } else {
+                    setTextColor(MUTED)
+                }
+                setOnClickListener {
+                    if (i == selected) return@setOnClickListener
+                    when (i) {
+                        0 -> activity.startActivity(Intent(activity, IflyHomeActivity::class.java))
+                        1 -> activity.startActivity(Intent(activity, SstpLiteActivity::class.java))
+                        2 -> openMain(activity, "configuration")
+                        3 -> openMain(activity, "tools")
+                    }
+                }
+            }
+            nav.addView(item)
+        }
+        return nav
+    }
+
+    fun openMain(activity: Activity, nav: String) {
+        val intent = Intent(activity, MainActivity::class.java).apply {
+            putExtra("ifly_nav", nav)
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        activity.startActivity(intent)
+    }
+
+    fun formatBytes(b: Long): String = when {
+        b < 1024 -> "$b B"
+        b < 1024 * 1024 -> String.format("%.1f kB", b / 1024.0)
+        b < 1024L * 1024 * 1024 -> String.format("%.2f MB", b / 1048576.0)
+        else -> String.format("%.2f GB", b / 1073741824.0)
+    }
+}
+
+/** 仪表盘首页（FlClash 骨架档）。 */
+class IflyHomeActivity : ThemedActivity() {
+    private lateinit var statusChip: TextView
+    private lateinit var nodeName: TextView
+    private lateinit var nodeServer: TextView
+    private lateinit var runtimeView: TextView
+    private lateinit var upView: TextView
+    private lateinit var downView: TextView
+    private lateinit var upTotal: TextView
+    private lateinit var downTotal: TextView
+    private lateinit var configSummary: TextView
+    private lateinit var bigBtn: Button
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastUp = 0L
+    private var lastDown = 0L
+    private var lastTime = 0L
+    private lateinit var connector: SstpLiteConnector
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        connector = SstpLiteConnector(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(IflyUi.BG)
+        }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 20),
+                IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 8))
+        }
+        content.addView(TextView(this).apply {
+            text = "仪表盘"
+            textSize = 30f
+            setTextColor(IflyUi.TEXT)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, IflyUi.dp(this@IflyHomeActivity, 16))
+        })
+
+        // 状态卡
+        val statusCard = IflyUi.card(this)
+        val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        statusRow.addView(IflyUi.title(this, "状态").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        statusChip = IflyUi.chip(this, "未运行")
+        statusRow.addView(statusChip)
+        statusCard.addView(statusRow)
+
+        val midRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 14), 0, IflyUi.dp(this@IflyHomeActivity, 14))
+        }
+        val leftCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        nodeName = TextView(this).apply {
+            text = "未选择节点"; textSize = 22f; setTextColor(IflyUi.TEXT)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        leftCol.addView(nodeName)
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 8), 0, 0)
+        }
+        chipRow.addView(IflyUi.chip(this, "SSTP 直连"))
+        leftCol.addView(chipRow)
+        midRow.addView(leftCol)
+        bigBtn = IflyUi.bigRoundButton(this, "▶")
+        bigBtn.setOnClickListener { toggle() }
+        midRow.addView(bigBtn)
+        statusCard.addView(midRow)
+
+        val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val runCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        runCol.addView(IflyUi.muted(this, "运行时长"))
+        runtimeView = IflyUi.title(this, "—", 15f)
+        runCol.addView(runtimeView)
+        infoRow.addView(runCol)
+        val srvCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        srvCol.addView(IflyUi.muted(this, "服务器"))
+        nodeServer = IflyUi.title(this, "—", 15f)
+        srvCol.addView(nodeServer)
+        infoRow.addView(srvCol)
+        statusCard.addView(infoRow)
+        content.addView(statusCard)
+
+        // 网络速度双卡
+        val speedCard = IflyUi.card(this)
+        speedCard.addView(IflyUi.title(this, "网络速度"))
+        val speedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
+        }
+        fun speedBox(label: String): Triple<LinearLayout, TextView, TextView> {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = IflyUi.rounded(IflyUi.CHIP, 20, this@IflyHomeActivity)
+                setPadding(IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14),
+                    IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 6) }
+            }
+            box.addView(IflyUi.muted(this, label))
+            val rate = TextView(this).apply {
+                text = "0 B/s"; textSize = 26f; setTextColor(IflyUi.TEXT)
+            }
+            box.addView(rate)
+            val total = IflyUi.muted(this, "累计 0 B", 12f)
+            box.addView(total)
+            return Triple(box, rate, total)
+        }
+        val (upBox, upRate, upTot) = speedBox("↑ 上传")
+        val (downBox, downRate, downTot) = speedBox("↓ 下载")
+        upView = upRate; downView = downRate; upTotal = upTot; downTotal = downTot
+        speedRow.addView(upBox); speedRow.addView(downBox)
+        speedCard.addView(speedRow)
+        content.addView(speedCard)
+
+        // 连接方式分段
+        val modeCard = IflyUi.card(this)
+        modeCard.addView(IflyUi.title(this, "连接方式"))
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
+        }
+        fun modeBtn(label: String, selected: Boolean, action: () -> Unit) = Button(this).apply {
+            text = label
+            textSize = 15f
+            setTextColor(if (selected) Color.WHITE else IflyUi.TEXT)
+            background = IflyUi.rounded(if (selected) IflyUi.BLUE else IflyUi.CHIP, 999, this@IflyHomeActivity)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 6) }
+            setOnClickListener { action() }
+        }
+        modeRow.addView(modeBtn("SSTP直连", true) {
+            startActivity(Intent(this, SstpLiteActivity::class.java))
+        })
+        modeRow.addView(modeBtn("链式/主服务", false) { IflyUi.openMain(this, "configuration") })
+        modeRow.addView(modeBtn("配置管理", false) { IflyUi.openMain(this, "group") })
+        modeCard.addView(modeRow)
+        content.addView(modeCard)
+
+        // 配置卡
+        val configCard = IflyUi.card(this)
+        configCard.addView(IflyUi.title(this, "配置"))
+        configSummary = IflyUi.muted(this, "", 14f).apply {
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 8), 0, 0)
+        }
+        configCard.addView(configSummary)
+        configCard.setOnClickListener {
+            startActivity(Intent(this, SstpLiteActivity::class.java))
+        }
+        content.addView(configCard)
+
+        scroll.addView(content)
+        root.addView(scroll)
+        root.addView(IflyUi.bottomNav(this, 0))
+        setContentView(root)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(ticker)
+        super.onPause()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        connector.onActivityResult(requestCode, resultCode)
+    }
+
+    private fun toggle() {
+        val node = SstpLiteStore.selectedNode(this)
+        if (!SstpLiteState.running && node == null) {
+            Toast.makeText(this, "先到代理页导入并选择 SSTP 节点", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, SstpLiteActivity::class.java))
+            return
+        }
+        connector.toggle(node)
+    }
+
+    private fun refresh() {
+        val node = SstpLiteStore.selectedNode(this)
+        nodeName.text = node?.name ?: "未选择节点"
+        nodeServer.text = node?.let { "${it.host}:${it.port}" } ?: "—"
+        configSummary.text = "SSTP 直连节点 ${SstpLiteStore.nodes(this).size} 个 · 点此管理"
+        val running = SstpLiteState.running
+        statusChip.text = if (running) SstpLiteState.status else "未运行"
+        bigBtn.text = if (running) "■" else "▶"
+        try {
+            val obj = JSONObject(Mobile.sstpLiteStats())
+            val up = obj.optLong("up"); val down = obj.optLong("down")
+            val since = obj.optLong("since")
+            val now = System.currentTimeMillis()
+            if (lastTime > 0 && now > lastTime) {
+                val dt = (now - lastTime) / 1000.0
+                upView.text = IflyUi.formatBytes(((up - lastUp) / dt).toLong()) + "/s"
+                downView.text = IflyUi.formatBytes(((down - lastDown) / dt).toLong()) + "/s"
+            }
+            lastUp = up; lastDown = down; lastTime = now
+            upTotal.text = "累计 " + IflyUi.formatBytes(up)
+            downTotal.text = "累计 " + IflyUi.formatBytes(down)
+            runtimeView.text = if (running && since > 0) {
+                val sec = System.currentTimeMillis() / 1000 - since
+                String.format("%02d:%02d:%02d", sec / 3600, sec % 3600 / 60, sec % 60)
+            } else "—"
+        } catch (_: Exception) {
+        }
+    }
+}

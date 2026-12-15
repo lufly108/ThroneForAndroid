@@ -147,7 +147,7 @@ import pathlib as _pl
 _nb = _pl.Path('nb4a.properties')
 if _nb.exists():
     _t = _nb.read_text()
-    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.3', _t)
+    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.4', _t)
     _nb.write_text(_t)
 s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>iflybox\g<2>', s)
 s = re.sub(r'(<string name="app_name_long"[^>]*>)[^<]*(</string>)', r'\g<1>iflybox\g<2>', s)
@@ -166,5 +166,10 @@ s = s.replace('int("test_concurrent", 10)', 'int("test_concurrent", 3)')
 p.write_text(s)
 print("[patch] URL 测试默认超时 20s / 并发 3")
 PYEOF
+
+cp "$HERE/lite/IflyUi.kt" "app/src/main/java/io/nekohasekai/sagernet/ui/IflyUi.kt"
+cp "$HERE/lite/SstpLite.kt" "app/src/main/java/io/nekohasekai/sagernet/ui/SstpLite.kt"
+python3 "$HERE/lite/patch-lite.py"
+echo "[patch] 极简 SSTP 直连页已接入"
 
 echo "[patch] App 侧完成（含 SSTP 编辑页 UI）"

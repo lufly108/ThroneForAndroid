@@ -8,6 +8,8 @@ PKG="$CORE_DIR/core/internal/protocol/sstp"
 mkdir -p "$PKG"
 cp "$HERE"/pkg/*.go "$PKG"/
 echo "[patch] 已复制 $(ls "$HERE"/pkg/*.go | wc -l) 个 Go 文件到 $PKG"
+cp "$HERE/lite/mobile_sstplite.go" "$CORE_DIR/core/mobile/sstplite.go"
+echo "[patch] 已放入 mobile/sstplite.go（极简直连页）"
 
 python3 - "$CORE_DIR" <<'PY'
 import sys, pathlib, re

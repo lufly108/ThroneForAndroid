@@ -1,0 +1,146 @@
+import pathlib
+
+
+def patch(path, anchor, insert, marker):
+    p = pathlib.Path(path)
+    s = p.read_text()
+    if marker in s:
+        print(f"[patch] {path} 已有 sstp-lite，跳过")
+        return
+    assert anchor in s, f"{path} 没找到锚点: {anchor[:60]}"
+    p.write_text(s.replace(anchor, anchor + insert, 1))
+    print(f"[patch] {path} 已加入 sstp-lite")
+
+
+# Manifest: Activity + VpnService（主进程，与主服务二选一）
+patch(
+    "app/src/main/AndroidManifest.xml",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.profile.SstpSettingsActivity"
+            android:configChanges="uiMode" />
+""",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.SstpLiteActivity"
+            android:configChanges="uiMode"
+            android:label="SSTP 直连" />
+        <service
+            android:name="io.nekohasekai.sagernet.ui.SstpLiteVpnService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted"
+            android:label="SSTP 直连"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            tools:ignore="ForegroundServicePermission">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+""",
+    "SstpLiteActivity",
+)
+
+# 抽屉菜单入口
+patch(
+    "app/src/main/res/menu/main_drawer_menu.xml",
+    """        <item
+            android:id="@+id/nav_tools"
+            android:icon="@drawable/baseline_construction_24"
+            android:title="@string/menu_tools" />
+""",
+    """        <item
+            android:id="@+id/nav_sstp_lite"
+            android:icon="@drawable/ic_baseline_transform_24"
+            android:title="SSTP 直连" />
+""",
+    "nav_sstp_lite",
+)
+
+# MainActivity 点击处理：打开极简页（不切 fragment）
+patch(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    "            R.id.nav_tools -> displayFragment(ToolsFragment())\n",
+    """            R.id.nav_sstp_lite -> {
+                startActivity(android.content.Intent(this, SstpLiteActivity::class.java))
+                binding.drawerLayout.closeNavigation()
+                return false
+            }
+""",
+    "nav_sstp_lite",
+)
+
+# --- FlClash 骨架 UI：仪表盘首页 ---
+patch(
+    "app/src/main/AndroidManifest.xml",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.SstpLiteActivity"
+            android:configChanges="uiMode"
+            android:label="SSTP 直连" />
+""",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:configChanges="uiMode"
+            android:label="仪表盘" />
+""",
+    "IflyHomeActivity",
+)
+
+# 抽屉菜单：仪表盘入口（misc 组首项）
+patch(
+    "app/src/main/res/menu/main_drawer_menu.xml",
+    """    <group
+        android:id="@+id/misc"
+        android:checkableBehavior="single">
+""",
+    """        <item
+            android:id="@+id/nav_ifly_home"
+            android:icon="@drawable/ic_baseline_transform_24"
+            android:title="仪表盘" />
+""",
+    "nav_ifly_home",
+)
+
+# MainActivity：仪表盘点击 + ifly_nav 跳转（底部导航 配置/工具/分组）
+patch(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    "            R.id.nav_sstp_lite -> {\n",
+    """            R.id.nav_ifly_home -> {
+                startActivity(android.content.Intent(this, IflyHomeActivity::class.java))
+                binding.drawerLayout.closeNavigation()
+                return false
+            }
+            R.id.nav_sstp_lite -> {
+""",
+    "nav_ifly_home",
+)
+patch(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    """        if (savedInstanceState == null) {
+            displayFragmentWithId(R.id.nav_configuration)
+""",
+    """        if (savedInstanceState == null) {
+            displayFragmentWithId(
+                when (intent.getStringExtra("ifly_nav")) {
+                    "tools" -> R.id.nav_tools
+                    "group" -> R.id.nav_group
+                    "route" -> R.id.nav_route
+                    "settings" -> R.id.nav_settings
+                    else -> R.id.nav_configuration
+                }
+            )
+""",
+    "ifly_nav",
+)
+patch(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    "        handleImportIntent(intent)\n",
+    """        // ifly_nav_new_intent: 底部导航跳转
+        when (intent.getStringExtra("ifly_nav")) {
+            "tools" -> displayFragmentWithId(R.id.nav_tools)
+            "group" -> displayFragmentWithId(R.id.nav_group)
+            "route" -> displayFragmentWithId(R.id.nav_route)
+            "settings" -> displayFragmentWithId(R.id.nav_settings)
+            "configuration" -> displayFragmentWithId(R.id.nav_configuration)
+        }
+        handleImportIntent(intent)
+""",
+    'ifly_nav_new_intent',
+)

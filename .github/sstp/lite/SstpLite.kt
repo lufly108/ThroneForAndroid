@@ -1,0 +1,479 @@
+package io.nekohasekai.sagernet.ui
+
+import android.app.Activity
+import android.app.Notification
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.Activity
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import android.graphics.Typeface
+import androidx.appcompat.app.AlertDialog
+import io.nekohasekai.sagernet.SagerNet
+import io.throneproj.mobile.Mobile
+import io.throneproj.mobile.SstpLiteListener
+import io.throneproj.mobile.SstpLiteProtector
+import org.json.JSONObject
+import java.net.URLDecoder
+import kotlin.concurrent.thread
+
+/**
+ * 极简 SSTP 直连页：独立于 sing-box 配置生成，TUN 直通 PPP 隧道。
+ * 与主服务二选一：连接前停主服务，系统也只允许一个 VPN。
+ */
+object SstpLiteState {
+    @Volatile var status: String = "未连接"
+    @Volatile var running: Boolean = false
+    val logs = mutableListOf<String>()
+    @Volatile var uiCallback: (() -> Unit)? = null
+
+    fun log(msg: String) {
+        synchronized(logs) {
+            logs.add(msg)
+            while (logs.size > 200) logs.removeAt(0)
+        }
+        uiCallback?.invoke()
+    }
+
+    fun setStatus(s: String) {
+        status = s
+        uiCallback?.invoke()
+    }
+}
+
+data class SstpLiteNode(
+    val name: String, val host: String, val port: Int,
+    val username: String, val password: String,
+) {
+    fun serialize() = listOf(name, host, port.toString(), username, password).joinToString("|")
+    override fun toString() = "$name  ($host:$port)"
+
+    companion object {
+        fun deserialize(line: String): SstpLiteNode? {
+            val p = line.split("|")
+            if (p.size < 5) return null
+            return SstpLiteNode(p[0], p[1], p[2].toIntOrNull() ?: 443, p[3], p[4])
+        }
+
+        fun parseLink(link: String): SstpLiteNode? {
+            var s = link.trim()
+            if (!s.startsWith("sstp://")) return null
+            s = s.removePrefix("sstp://")
+            var name = ""
+            val hash = s.indexOf('#')
+            if (hash >= 0) {
+                name = URLDecoder.decode(s.substring(hash + 1), "UTF-8")
+                s = s.substring(0, hash)
+            }
+            val q = s.indexOf('?')
+            if (q >= 0) s = s.substring(0, q)
+            var user = "vpn"
+            var pass = "vpn"
+            val at = s.lastIndexOf('@')
+            if (at >= 0) {
+                val ui = s.substring(0, at)
+                s = s.substring(at + 1)
+                val colon = ui.indexOf(':')
+                if (colon >= 0) {
+                    user = URLDecoder.decode(ui.substring(0, colon), "UTF-8")
+                    pass = URLDecoder.decode(ui.substring(colon + 1), "UTF-8")
+                } else if (ui.isNotEmpty()) {
+                    user = URLDecoder.decode(ui, "UTF-8")
+                }
+            }
+            var host = s
+            var port = 443
+            val colon = s.lastIndexOf(':')
+            if (colon > 0) {
+                host = s.substring(0, colon)
+                port = s.substring(colon + 1).toIntOrNull() ?: 443
+            }
+            if (host.isEmpty()) return null
+            if (name.isEmpty()) name = host
+            return SstpLiteNode(name, host, port, user, pass)
+        }
+    }
+}
+
+
+/** 节点存储（SharedPreferences），仪表盘与直连页共用。 */
+object SstpLiteStore {
+    fun prefs(ctx: Context) = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+    fun nodes(ctx: Context): List<SstpLiteNode> =
+        prefs(ctx).getString("nodes", "")?.lines()
+            ?.mapNotNull { SstpLiteNode.deserialize(it) } ?: emptyList()
+    fun saveNodes(ctx: Context, nodes: List<SstpLiteNode>) {
+        prefs(ctx).edit().putString("nodes", nodes.joinToString("\n") { it.serialize() }).apply()
+    }
+    fun selectedIndex(ctx: Context): Int {
+        val n = nodes(ctx)
+        val i = prefs(ctx).getInt("selected", -1)
+        return if (i in n.indices) i else if (n.isEmpty()) -1 else 0
+    }
+    fun selectedNode(ctx: Context): SstpLiteNode? = nodes(ctx).getOrNull(selectedIndex(ctx))
+}
+
+/** 连接/断开流程（停主服务 + VPN 权限 + 启动服务），仪表盘与直连页共用。 */
+class SstpLiteConnector(private val activity: Activity) {
+    private var pending: SstpLiteNode? = null
+
+    fun toggle(node: SstpLiteNode?) {
+        if (SstpLiteState.running) {
+            activity.startService(
+                Intent(activity, SstpLiteVpnService::class.java)
+                    .setAction(SstpLiteVpnService.ACTION_STOP)
+            )
+            return
+        }
+        if (node == null) {
+            Toast.makeText(activity, "先导入并选择一个节点", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try { SagerNet.stopService() } catch (_: Exception) {}
+        val prepare = VpnService.prepare(activity)
+        if (prepare != null) {
+            pending = node
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(prepare, REQ_VPN)
+        } else {
+            start(node)
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int) {
+        if (requestCode != REQ_VPN) return
+        if (resultCode == Activity.RESULT_OK) pending?.let { start(it) }
+        else Toast.makeText(activity, "VPN 权限被拒绝", Toast.LENGTH_SHORT).show()
+        pending = null
+    }
+
+    private fun start(node: SstpLiteNode) {
+        val intent = Intent(activity, SstpLiteVpnService::class.java).apply {
+            putExtra("host", node.host)
+            putExtra("port", node.port)
+            putExtra("username", node.username)
+            putExtra("password", node.password)
+        }
+        if (Build.VERSION.SDK_INT >= 26) activity.startForegroundService(intent)
+        else activity.startService(intent)
+    }
+
+    companion object { const val REQ_VPN = 4712 }
+}
+
+class SstpLiteVpnService : VpnService() {
+    private var pfd: ParcelFileDescriptor? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopLite()
+            return START_NOT_STICKY
+        }
+        val host = intent?.getStringExtra("host") ?: return START_NOT_STICKY
+        val port = intent.getIntExtra("port", 443)
+        val user = intent.getStringExtra("username") ?: "vpn"
+        val pass = intent.getStringExtra("password") ?: "vpn"
+        startForeground(NOTIF_ID, buildNotification("SSTP 直连连接中…"))
+        SstpLiteState.running = true
+        SstpLiteState.setStatus("连接中…")
+        thread(name = "sstp-lite") {
+            try {
+                val protector = SstpLiteProtector { fd -> protect(fd) }
+                val listener = object : SstpLiteListener {
+                    override fun onLog(msg: String) = SstpLiteState.log(msg)
+                    override fun onState(state: String) {
+                        if (state == "connected") SstpLiteState.setStatus("已连接（直连）")
+                        if (state == "disconnected") SstpLiteState.setStatus("未连接")
+                    }
+                }
+                val json = Mobile.sstpLiteConnect(host, port, user, pass, protector, listener)
+                val obj = JSONObject(json)
+                val localIP = obj.getString("localIP")
+                val dnsArr = obj.optJSONArray("dns")
+                val builder = Builder()
+                    .setSession("iflybox SSTP 直连")
+                    .setMtu(1400)
+                    .addAddress(localIP, 32)
+                    .addRoute("0.0.0.0", 0)
+                if (dnsArr != null) {
+                    for (i in 0 until dnsArr.length()) builder.addDnsServer(dnsArr.getString(i))
+                } else {
+                    builder.addDnsServer("8.8.8.8")
+                }
+                // 本 App 流量不进 TUN，避免拨号/DoH 死循环
+                try {
+                    builder.addDisallowedApplication(packageName)
+                } catch (_: Exception) {
+                }
+                val fd = builder.establish()
+                    ?: throw IllegalStateException("TUN 建立失败（VPN 权限被占？）")
+                pfd = fd
+                SstpLiteState.log("TUN 已建立 $localIP")
+                Mobile.sstpLiteRun(fd.detachFd())
+            } catch (e: Exception) {
+                SstpLiteState.log("失败: ${e.message}")
+                SstpLiteState.setStatus("未连接")
+            } finally {
+                SstpLiteState.running = false
+                try {
+                    Mobile.sstpLiteStop()
+                } catch (_: Exception) {
+                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun stopLite() {
+        thread(name = "sstp-lite-stop") {
+            try {
+                Mobile.sstpLiteStop()
+            } catch (_: Exception) {
+            }
+        }
+        SstpLiteState.setStatus("未连接")
+        SstpLiteState.running = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onRevoke() {
+        SstpLiteState.log("VPN 被系统撤销（主服务或其他 VPN 抢占）")
+        stopLite()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        try {
+            Mobile.sstpLiteStop()
+        } catch (_: Exception) {
+        }
+        pfd?.close()
+        super.onDestroy()
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "SSTP 直连", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, SstpLiteActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Builder(this, CHANNEL)
+            .setContentTitle("iflybox SSTP 直连")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .build()
+    }
+
+    companion object {
+        const val ACTION_STOP = "io.nekohasekai.sagernet.SSTP_LITE_STOP"
+        private const val CHANNEL = "sstp_lite"
+        private const val NOTIF_ID = 4711
+    }
+}
+
+class SstpLiteActivity : ThemedActivity() {
+    private val nodes = mutableListOf<SstpLiteNode>()
+    private var selected = -1
+    private lateinit var listView: ListView
+    private lateinit var statusChip: TextView
+    private lateinit var logView: TextView
+    private lateinit var logScroll: ScrollView
+    private lateinit var bigBtn: Button
+    private lateinit var connector: SstpLiteConnector
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        connector = SstpLiteConnector(this)
+        loadNodes()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(IflyUi.BG)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+            setPadding(IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 20),
+                IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 8))
+        }
+        content.addView(TextView(this).apply {
+            text = "代理 · SSTP 直连"
+            textSize = 26f
+            setTextColor(IflyUi.TEXT)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, IflyUi.dp(this@SstpLiteActivity, 6))
+        })
+        content.addView(IflyUi.muted(this,
+            "独立直连通道，不经 sing-box 路由/DNS。与主服务二选一，连接时自动停主服务。").apply {
+            setPadding(0, 0, 0, IflyUi.dp(this@SstpLiteActivity, 14))
+        })
+
+        // 状态卡 + 大连接按钮
+        val statusCard = IflyUi.card(this)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        left.addView(IflyUi.title(this, "状态"))
+        statusChip = IflyUi.chip(this, "未连接").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = IflyUi.dp(this@SstpLiteActivity, 8) }
+        }
+        left.addView(statusChip)
+        row.addView(left)
+        bigBtn = IflyUi.bigRoundButton(this, "▶")
+        bigBtn.setOnClickListener { connector.toggle(nodes.getOrNull(selected)) }
+        row.addView(bigBtn)
+        statusCard.addView(row)
+        content.addView(statusCard)
+
+        // 节点卡
+        val nodeCard = IflyUi.card(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ).apply { bottomMargin = IflyUi.dp(this@SstpLiteActivity, 14) }
+        }
+        nodeCard.addView(IflyUi.title(this, "SSTP 节点"))
+        listView = ListView(this).apply {
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+            divider = null
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+            setOnItemClickListener { _, _, pos, _ ->
+                selected = pos
+                SstpLiteStore.prefs(this@SstpLiteActivity).edit().putInt("selected", pos).apply()
+            }
+        }
+        nodeCard.addView(listView)
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        btnRow.addView(IflyUi.pillButton(this, "导入节点", primary = true).apply {
+            setOnClickListener { showImport() }
+        })
+        btnRow.addView(IflyUi.pillButton(this, "删除").apply {
+            setOnClickListener {
+                if (selected in nodes.indices) {
+                    nodes.removeAt(selected)
+                    selected = -1
+                    SstpLiteStore.saveNodes(this@SstpLiteActivity, nodes)
+                    refreshList()
+                }
+            }
+        })
+        nodeCard.addView(btnRow)
+        content.addView(nodeCard)
+
+        // 日志卡
+        val logCard = IflyUi.card(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ).apply { bottomMargin = IflyUi.dp(this@SstpLiteActivity, 14) }
+        }
+        logCard.addView(IflyUi.title(this, "日志", 15f))
+        logView = TextView(this).apply { textSize = 12f; setTextColor(IflyUi.MUTED) }
+        logScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+            addView(logView)
+        }
+        logCard.addView(logScroll)
+        content.addView(logCard)
+
+        root.addView(content)
+        root.addView(IflyUi.bottomNav(this, 1))
+        setContentView(root)
+
+        SstpLiteState.uiCallback = { runOnUiThread { refreshStatus() } }
+        refreshList()
+        refreshStatus()
+    }
+
+    override fun onDestroy() {
+        SstpLiteState.uiCallback = null
+        super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        connector.onActivityResult(requestCode, resultCode)
+    }
+
+    private fun loadNodes() {
+        nodes.clear()
+        nodes.addAll(SstpLiteStore.nodes(this))
+        selected = SstpLiteStore.selectedIndex(this)
+    }
+
+    private fun refreshList() {
+        listView.adapter = ArrayAdapter(
+            this, android.R.layout.simple_list_item_single_choice,
+            nodes.map { it.toString() }
+        )
+        if (selected in nodes.indices) listView.setItemChecked(selected, true)
+    }
+
+    private fun refreshStatus() {
+        statusChip.text = SstpLiteState.status
+        bigBtn.text = if (SstpLiteState.running) "■" else "▶"
+        synchronized(SstpLiteState.logs) {
+            logView.text = SstpLiteState.logs.joinToString("\n")
+        }
+        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun showImport() {
+        val input = EditText(this).apply {
+            hint = "粘贴 sstp:// 链接，一行一个"
+            minLines = 4
+        }
+        AlertDialog.Builder(this)
+            .setTitle("导入 SSTP 节点")
+            .setView(input)
+            .setPositiveButton("导入") { _, _ ->
+                var added = 0
+                input.text.toString().lines().forEach { line ->
+                    SstpLiteNode.parseLink(line)?.let { nodes.add(it); added++ }
+                }
+                SstpLiteStore.saveNodes(this, nodes)
+                refreshList()
+                Toast.makeText(this, "已导入 $added 个节点", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+}
