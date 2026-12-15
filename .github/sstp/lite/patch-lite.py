@@ -61,7 +61,7 @@ patch(
     """            R.id.nav_sstp_lite -> {
                 startActivity(android.content.Intent(this, SstpLiteActivity::class.java))
                 binding.drawerLayout.closeNavigation()
-                return false
+                return true
             }
 """,
     "nav_sstp_lite",
@@ -104,13 +104,13 @@ patch(
     """            R.id.nav_sstp_lite -> {
                 startActivity(android.content.Intent(this, SstpLiteActivity::class.java))
                 binding.drawerLayout.closeNavigation()
-                return false
+                return true
             }
 """,
     """            R.id.nav_ifly_home -> {
                 startActivity(android.content.Intent(this, IflyHomeActivity::class.java))
                 binding.drawerLayout.closeNavigation()
-                return false
+                return true
             }
 """,
     "nav_ifly_home",
@@ -158,4 +158,21 @@ patch(
         }
 """,
     'ifly_nav_new_intent',
+)
+
+# 2.1.5: 打开 App 默认进仪表盘（仅桌面启动、无 ifly_nav、无导入数据时）
+patch(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    "        navigation.setNavigationItemSelectedListener(this)\n",
+    """        // ifly_default_home: 默认首页仪表盘
+        if (savedInstanceState == null && intent.action == android.content.Intent.ACTION_MAIN
+            && intent.getStringExtra("ifly_nav") == null && intent.data == null
+        ) {
+            try {
+                startActivity(android.content.Intent(this, IflyHomeActivity::class.java))
+            } catch (_: Throwable) {
+            }
+        }
+""",
+    "ifly_default_home",
 )

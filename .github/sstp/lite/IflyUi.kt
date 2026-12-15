@@ -520,6 +520,10 @@ class IflyHomeActivity : ThemedActivity() {
     }
 
     private fun refresh() {
+        try { refreshInner() } catch (_: Throwable) { }
+    }
+
+    private fun refreshInner() {
         val node = SstpLiteStore.selectedNode(this)
         nodeName.text = node?.let { if (it.host.matches(Regex("[0-9.]+"))) it.host else it.name } ?: "未选择节点"
         nodeServer.text = node?.let { "${it.host}:${it.port}" } ?: "—"
@@ -545,7 +549,7 @@ class IflyHomeActivity : ThemedActivity() {
                 val sec = System.currentTimeMillis() / 1000 - since
                 String.format("%02d:%02d:%02d", sec / 3600, sec % 3600 / 60, sec % 60)
             } else "—"
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 }
