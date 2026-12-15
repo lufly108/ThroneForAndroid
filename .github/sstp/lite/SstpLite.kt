@@ -447,7 +447,8 @@ class SstpLiteActivity : ThemedActivity() {
 
     private fun refreshStatus() {
         statusChip.text = SstpLiteState.status
-        bigBtn.setColorFilter(if (SstpLiteState.running) IflyUi.BLUE else IflyUi.MUTED)
+        bigBtn.setColorFilter(IflyUi.BLUE)
+        bigBtn.background = IflyUi.rounded(android.graphics.Color.parseColor(if (SstpLiteState.running) "#CFE4FF" else "#E3EEFF"), 999, this)
         synchronized(SstpLiteState.logs) {
             logView.text = SstpLiteState.logs.joinToString("\n")
         }

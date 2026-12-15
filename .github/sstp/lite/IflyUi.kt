@@ -72,8 +72,8 @@ object IflyUi {
     /** B 电源环连接按钮（矢量，尺寸适中）。 */
     fun bigRoundButton(ctx: Context) = ImageButton(ctx).apply {
         setImageResource(R.drawable.ic_ifly_power)
-        setColorFilter(MUTED)
-        background = rounded(CHIP, 999, ctx)
+        setColorFilter(BLUE)
+        background = rounded(Color.parseColor("#E3EEFF"), 999, ctx)
         setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), dp(ctx, 14))
         scaleType = ImageView.ScaleType.FIT_CENTER
         layoutParams = LinearLayout.LayoutParams(dp(ctx, 68), dp(ctx, 68))
@@ -378,7 +378,8 @@ class IflyHomeActivity : ThemedActivity() {
         configSummary.text = "SSTP 直连节点 ${SstpLiteStore.nodes(this).size} 个 · 点此管理"
         val running = SstpLiteState.running
         statusChip.text = if (running) SstpLiteState.status else "未运行"
-        bigBtn.setColorFilter(if (running) IflyUi.BLUE else IflyUi.MUTED)
+        bigBtn.setColorFilter(IflyUi.BLUE)
+        bigBtn.background = IflyUi.rounded(android.graphics.Color.parseColor(if (running) "#CFE4FF" else "#E3EEFF"), 999, this)
         try {
             val obj = JSONObject(Mobile.sstpLiteStats())
             val up = obj.optLong("up"); val down = obj.optLong("down")
