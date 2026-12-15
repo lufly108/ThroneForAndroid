@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"io"
 	"net/http"
+	"sync"
 	"net/netip"
 	"time"
 
@@ -19,36 +20,55 @@ import (
 
 // resolveDoH 经 DoH（dns.google / cloudflare-dns.com，IP 直连）解析 A 记录。
 // 国内普通 DNS 对 opengw.net 返回污染结果，必须走加密 DNS。
+var dohCache sync.Map // fqdn -> []netip.Addr
+
 func (o *Outbound) resolveDoH(ctx context.Context, fqdn string) ([]netip.Addr, error) {
-	// 国外 DoH 结果可信；国内 DoH（阿里/腾讯）对 opengw 返回污染结果，放最后兜底。
+	if v, ok := dohCache.Load(fqdn); ok {
+		return v.([]netip.Addr), nil
+	}
+	// 国外 DoH 结果可信；国内 DoH 对 opengw 返回污染结果，放最后。全部并行，谁先回用谁。
 	servers := []struct{ ip, sni, path string }{
 		{"1.1.1.1", "cloudflare-dns.com", "/dns-query?name=" + fqdn + "&type=A"},
 		{"1.0.0.1", "cloudflare-dns.com", "/dns-query?name=" + fqdn + "&type=A"},
 		{"104.128.62.173", "doh.dns.sb", "/dns-query?name=" + fqdn + "&type=A"},
 		{"185.113.31.31", "dns.adguard-dns.com", "/resolve?name=" + fqdn + "&type=A"},
 		{"8.8.8.8", "dns.google", "/resolve?name=" + fqdn + "&type=A"},
-		{"120.53.53.53", "doh.pub", "/dns-query?name=" + fqdn + "&type=A"},
+		{"9.9.9.9", "dns.quad9.net", "/dns-query?name=" + fqdn + "&type=A"},
+	}
+	type result struct {
+		ips []netip.Addr
+		err error
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	ch := make(chan result, len(servers))
+	for _, srv := range servers {
+		go func(ip, sni, path string) {
+			ips, err := o.queryDoH(ctx, ip, sni, path)
+			ch <- result{ips, err}
+		}(srv.ip, srv.sni, srv.path)
 	}
 	var lastErr error
-	for _, srv := range servers {
-		ips, err := o.queryDoH(ctx, srv.ip, srv.sni, srv.path)
-		if err == nil && len(ips) > 0 {
-			return ips, nil
+	for range servers {
+		r := <-ch
+		if r.err == nil && len(r.ips) > 0 {
+			dohCache.Store(fqdn, r.ips)
+			return r.ips, nil
 		}
-		lastErr = err
+		lastErr = r.err
 	}
 	return nil, fmt.Errorf("sstp: DoH 解析 %s 失败: %v", fqdn, lastErr)
 }
 
 func (o *Outbound) queryDoH(ctx context.Context, ip, sni, path string) ([]netip.Addr, error) {
-	dctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	dctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	raw, err := o.dialer.DialContext(dctx, N.NetworkTCP, M.ParseSocksaddrHostPort(ip, 443))
 	if err != nil {
 		return nil, err
 	}
 	tc := tls.Client(raw, &tls.Config{ServerName: sni, MinVersion: tls.VersionTLS12})
-	_ = tc.SetDeadline(time.Now().Add(8 * time.Second))
+	_ = tc.SetDeadline(time.Now().Add(6 * time.Second))
 	if err := tc.HandshakeContext(dctx); err != nil {
 		raw.Close()
 		return nil, err
