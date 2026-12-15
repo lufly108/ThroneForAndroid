@@ -118,7 +118,13 @@ func (o *Outbound) ensureStack() (*Stack, error) {
 	o.access.Lock()
 	defer o.access.Unlock()
 	if o.stack != nil {
-		return o.stack, nil
+		select {
+		case <-o.stack.done:
+			o.stack.Close()
+			o.stack = nil
+		default:
+			return o.stack, nil
+		}
 	}
 	conn, err := Handshake(o.ctx, HandshakeOptions{
 		Addr:       net.JoinHostPort(o.opts.Server, itoa(o.opts.ServerPort)),

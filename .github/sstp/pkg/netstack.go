@@ -27,6 +27,7 @@ type Stack struct {
 	stack  *stack.Stack
 	ctx    context.Context
 	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // NewStack 在已完成 PPP 协商的 Conn 上建栈。mtu<=0 时用 1400。
@@ -34,7 +35,7 @@ func NewStack(c *Conn, mtu uint32) (*Stack, error) {
 	if mtu == 0 || mtu > 1500 {
 		mtu = 1400
 	}
-	s := &Stack{Conn: c}
+	s := &Stack{Conn: c, done: make(chan struct{})}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 
 	ep := channel.New(1024, mtu, "")
@@ -88,6 +89,7 @@ func (s *Stack) linkUp() {
 
 // linkDown: 隧道收到 IP 包 → 注入 gVisor
 func (s *Stack) linkDown() {
+	defer close(s.done)
 	buf := make([]byte, 2048)
 	for {
 		n, err := s.Conn.ReadPacket(buf)

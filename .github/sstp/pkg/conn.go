@@ -330,8 +330,6 @@ func (c *Conn) ReadPacket(p []byte) (int, error) {
 			return n, io.ErrShortBuffer
 		}
 		return n, nil
-	case <-time.After(60 * time.Second):
-		return 0, errors.New("sstp: 读取超时")
 	}
 }
 
