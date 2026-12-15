@@ -340,6 +340,12 @@ class IflyHomeActivity : ThemedActivity() {
         srvCol.addView(nodeServer)
         infoRow.addView(srvCol)
         statusCard.addView(infoRow)
+        statusCard.addView(IflyUi.pillButton(this, "前置: " + IflyChain.nameOf(IflyChain.frontId(this))).apply {
+            setOnClickListener { IflyChain.pick(this@IflyHomeActivity, "选前置节点", IflyChain.fronts(), "chain_front") { recreate() } }
+        })
+        statusCard.addView(IflyUi.pillButton(this, "落地: " + IflyChain.nameOf(IflyChain.landingId(this))).apply {
+            setOnClickListener { IflyChain.pick(this@IflyHomeActivity, "选 SSTP 落地", IflyChain.landings(), "chain_landing") { recreate() } }
+        })
         content.addView(statusCard)
 
         // 网络速度双卡
@@ -515,13 +521,7 @@ class IflyHomeActivity : ThemedActivity() {
     }
 
     private fun toggle() {
-        val node = SstpLiteStore.selectedNode(this)
-        if (!SstpLiteState.running && node == null) {
-            Toast.makeText(this, "先到代理页导入并选择 SSTP 节点", Toast.LENGTH_SHORT).show()
-            startActivity(Intent(this, SstpLiteActivity::class.java))
-            return
-        }
-        connector.toggle(node)
+        Toast.makeText(this, IflyChain.toggle(this), Toast.LENGTH_SHORT).show()
     }
 
     private fun refresh() {
@@ -535,7 +535,7 @@ class IflyHomeActivity : ThemedActivity() {
         countryBadge.text = node?.let { Regex("(?<![A-Z])([A-Z]{2})(?![A-Z])").find(it.name)?.groupValues?.get(1) } ?: "--"
         configSummary.text = "SSTP 直连节点 ${SstpLiteStore.nodes(this).size} 个 · 点此管理"
         val running = SstpLiteState.running
-        statusChip.text = if (running) SstpLiteState.status else "未运行"
+        statusChip.text = when { io.nekohasekai.sagernet.database.DataStore.serviceState.connected -> "链式已连接"; io.nekohasekai.sagernet.database.DataStore.serviceState.started -> "链式连接中…"; running -> SstpLiteState.status; else -> "未运行" }
         bigBtn.setColorFilter(IflyUi.BLUE)
         bigBtn.background = IflyUi.rounded(IflyUi.LIGHT, 999, this)
         try {

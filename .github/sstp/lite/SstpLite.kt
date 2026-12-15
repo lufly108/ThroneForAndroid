@@ -180,6 +180,61 @@ class SstpLiteConnector(private val activity: Activity) {
     companion object { const val REQ_VPN = 4712 }
 }
 
+
+/** 链式融合：前置(VLESS等) + SSTP 落地，复用主服务链式配置生成。 */
+object IflyChain {
+    fun all(): List<io.nekohasekai.sagernet.database.ProxyEntity> = try {
+        io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.getAll()
+    } catch (_: Throwable) { emptyList() }
+    fun fronts() = all().filter { it.type != "sstp" && it.type != "chain" }
+    fun landings() = all().filter { it.type == "sstp" }
+    fun prefs(ctx: android.content.Context) = SstpLiteStore.prefs(ctx)
+    fun frontId(ctx: android.content.Context): Long {
+        val id = prefs(ctx).getLong("chain_front", -1)
+        return if (fronts().any { it.id == id }) id else fronts().firstOrNull()?.id ?: -1
+    }
+    fun landingId(ctx: android.content.Context): Long {
+        val id = prefs(ctx).getLong("chain_landing", -1)
+        return if (landings().any { it.id == id }) id else landings().firstOrNull()?.id ?: -1
+    }
+    fun nameOf(id: Long): String = all().firstOrNull { it.id == id }?.displayName() ?: "未选择"
+    /** 找或建链式配置并设为选中，返回 chain profile id。 */
+    fun ensureChain(ctx: android.content.Context): Long {
+        val f = frontId(ctx); val l = landingId(ctx)
+        if (f < 0 || l < 0) return -1
+        val existing = all().firstOrNull { e ->
+            e.type == "chain" && (e.outbound as? io.nekohasekai.sagernet.outbound.types.Chain)
+                ?.list?.toList() == listOf(f, l)
+        }
+        val id = existing?.id ?: run {
+            val chain = io.nekohasekai.sagernet.outbound.types.Chain().apply {
+                name = "ifly 链式"; list = arrayListOf(f, l)
+            }
+            val entity = io.nekohasekai.sagernet.database.ProxyEntity(groupId = 0).putOutbound(chain)
+            io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.addProxy(entity)
+        }
+        io.nekohasekai.sagernet.database.DataStore.selectedProxy = id
+        return id
+    }
+    fun toggle(ctx: android.content.Context): String {
+        val state = io.nekohasekai.sagernet.database.DataStore.serviceState
+        return if (state.canStop) {
+            io.nekohasekai.sagernet.SagerNet.stopService(); "已断开链式"
+        } else {
+            if (ensureChain(ctx) < 0) "先选前置和 SSTP 落地节点"
+            else { io.nekohasekai.sagernet.SagerNet.startService(); "链式连接中…" }
+        }
+    }
+    fun pick(ctx: android.content.Context, title: String, items: List<io.nekohasekai.sagernet.database.ProxyEntity>,
+             key: String, done: () -> Unit) {
+        if (items.isEmpty()) { Toast.makeText(ctx, "没有可选节点，先到配置页导入", Toast.LENGTH_SHORT).show(); return }
+        AlertDialog.Builder(ctx).setTitle(title)
+            .setItems(items.map { it.displayName() }.toTypedArray()) { _, i ->
+                prefs(ctx).edit().putLong(key, items[i].id).apply(); done()
+            }.show()
+    }
+}
+
 class SstpLiteVpnService : VpnService() {
     private var pfd: ParcelFileDescriptor? = null
 
@@ -337,7 +392,7 @@ class SstpLiteActivity : ThemedActivity() {
                 IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 8))
         }
         content.addView(TextView(this).apply {
-            text = "代理 · SSTP 直连"
+            text = "代理 · 链式"
             textSize = 26f
             setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
@@ -347,6 +402,17 @@ class SstpLiteActivity : ThemedActivity() {
             "独立直连通道，全局模式（国内国外都走隧道）。分流（国内直连/国外代理）请用主服务规则模式。与主服务二选一，连接时自动停主服务。").apply {
             setPadding(0, 0, 0, IflyUi.dp(this@SstpLiteActivity, 14))
         })
+
+        // 链式选节点卡：上前置、下落地
+        val chainCard = IflyUi.card(this)
+        chainCard.addView(IflyUi.title(this, "链式连接（前置 + SSTP 落地）"))
+        chainCard.addView(IflyUi.pillButton(this, "前置: " + IflyChain.nameOf(IflyChain.frontId(this))).apply {
+            setOnClickListener { IflyChain.pick(this@SstpLiteActivity, "选前置节点", IflyChain.fronts(), "chain_front") { recreate() } }
+        })
+        chainCard.addView(IflyUi.pillButton(this, "落地: " + IflyChain.nameOf(IflyChain.landingId(this))).apply {
+            setOnClickListener { IflyChain.pick(this@SstpLiteActivity, "选 SSTP 落地", IflyChain.landings(), "chain_landing") { recreate() } }
+        })
+        content.addView(chainCard)
 
         // 状态卡 + 大连接按钮
         val statusCard = IflyUi.card(this)
@@ -367,7 +433,7 @@ class SstpLiteActivity : ThemedActivity() {
         left.addView(statusChip)
         row.addView(left)
         bigBtn = IflyUi.bigRoundButton(this)
-        bigBtn.setOnClickListener { connector.toggle(nodes.getOrNull(selected)) }
+        bigBtn.setOnClickListener { Toast.makeText(this, IflyChain.toggle(this), Toast.LENGTH_SHORT).show() }
         row.addView(bigBtn)
         statusCard.addView(row)
         content.addView(statusCard)
