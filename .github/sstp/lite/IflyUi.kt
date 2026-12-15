@@ -20,6 +20,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.ui.profile.profileSettingsIntent
 import io.throneproj.mobile.Mobile
 import org.json.JSONObject
 
@@ -655,12 +656,18 @@ class IflyHomeActivity : ThemedActivity() {
     }
 }
 
-/** 配置页（FlClash 复刻）：标题+刷新/排序胶囊+添加，配置卡列表。 */
+/** 配置页（新界面接管旧节点列表）：分组标签+流量条+操作栏+节点列表。 */
 class IflyConfigActivity : ThemedActivity() {
-    private var sortByName: Boolean
-        get() = getSharedPreferences("sstp_lite", MODE_PRIVATE).getBoolean("config_sort", false)
-        set(v) { getSharedPreferences("sstp_lite", MODE_PRIVATE).edit().putBoolean("config_sort", v).apply() }
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var listBox: LinearLayout
+    private lateinit var trafficBox: LinearLayout
+    private val ticker = object : Runnable {
+        override fun run() { renderNodes(onlyLatency = true); handler.postDelayed(this, 2000) }
+    }
+    private fun currentGid(): Long = try {
+        io.nekohasekai.sagernet.database.GroupRepo.currentId()
+    } catch (_: Throwable) { -1L }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         IflyUi.load(this)
@@ -668,13 +675,11 @@ class IflyConfigActivity : ThemedActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
         }
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 44),
                 IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -693,21 +698,13 @@ class IflyConfigActivity : ThemedActivity() {
         pill.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_ifly_refresh); setColorFilter(IflyUi.TEXT)
             layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 24), IflyUi.dp(this@IflyConfigActivity, 24))
-            setOnClickListener {
-                try {
-                    io.nekohasekai.sagernet.group.SubscriptionQueue.refreshAll(false)
-                    Toast.makeText(this@IflyConfigActivity, "正在更新订阅…", Toast.LENGTH_SHORT).show()
-                } catch (e: Throwable) {
-                    Toast.makeText(this@IflyConfigActivity, "更新失败: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-                handler.postDelayed({ recreate() }, 3000)
-            }
+            setOnClickListener { updateSubscription() }
         })
         pill.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_ifly_sort); setColorFilter(IflyUi.TEXT)
             layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 24), IflyUi.dp(this@IflyConfigActivity, 24))
                 .apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 16) }
-            setOnClickListener { sortByName = !sortByName; recreate() }
+            setOnClickListener { sortByLatency() }
         })
         head.addView(pill)
         head.addView(ImageView(this).apply {
@@ -721,80 +718,277 @@ class IflyConfigActivity : ThemedActivity() {
             setOnClickListener { showAddSubscription() }
         })
         content.addView(head)
-        content.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(1, IflyUi.dp(this@IflyConfigActivity, 18))
-        })
 
-        val groups = try {
-            io.nekohasekai.sagernet.database.GroupRepo.all()
-        } catch (_: Throwable) { emptyList() }
-        val currentId = try {
-            io.nekohasekai.sagernet.database.GroupRepo.currentId()
-        } catch (_: Throwable) { -1L }
-        val sorted = if (sortByName) groups.sortedBy { it.displayName() } else groups
-        for (g in sorted) {
-            val card = IflyUi.card(this)
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            }
-            val left = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val nameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            nameRow.addView(TextView(this).apply {
-                text = g.displayName(); textSize = 20f; typeface = Typeface.DEFAULT_BOLD
-                setTextColor(IflyUi.TEXT); maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-            val meta = g.subMetadata
-            if (meta.expire > 0) {
-                nameRow.addView(TextView(this).apply {
-                    text = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-                        .format(java.util.Date(meta.expire * 1000))
-                    textSize = 13f; setTextColor(IflyUi.BLUE)
-                    background = IflyUi.rounded(IflyUi.LIGHT, 999, this@IflyConfigActivity)
-                    setPadding(IflyUi.dp(this@IflyConfigActivity, 10), IflyUi.dp(this@IflyConfigActivity, 3),
-                        IflyUi.dp(this@IflyConfigActivity, 10), IflyUi.dp(this@IflyConfigActivity, 3))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
-                })
-            }
-            left.addView(nameRow)
-            val count = try {
-                io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.countByGroup(g.id)
-            } catch (_: Throwable) { 0L }
-            left.addView(IflyUi.muted(this, if (meta.hasQuota && meta.total > 0)
-                "${IflyUi.formatBytes(meta.upload + meta.download)} / ${IflyUi.formatBytes(meta.total)}"
-            else "$count 个节点", 14f).apply {
-                setPadding(0, IflyUi.dp(this@IflyConfigActivity, 4), 0, 0)
-            })
-            row.addView(left)
-            if (g.subLastUpdate > 0) {
-                val hrs = (System.currentTimeMillis() / 1000 - g.subLastUpdate) / 3600
-                row.addView(IflyUi.muted(this, if (hrs < 1) "刚刚" else if (hrs < 24) "$hrs 小时前" else "${hrs / 24} 天前", 14f))
-            }
-            if (g.id == currentId) {
-                row.addView(TextView(this).apply {
-                    text = "✓"; textSize = 18f; gravity = Gravity.CENTER
-                    setTextColor(android.graphics.Color.WHITE)
-                    background = IflyUi.rounded(IflyUi.BLUE, 999, this@IflyConfigActivity)
-                    layoutParams = LinearLayout.LayoutParams(
-                        IflyUi.dp(this@IflyConfigActivity, 36), IflyUi.dp(this@IflyConfigActivity, 36)
-                    ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
-                })
-            }
-            card.addView(row)
-            card.setOnClickListener {
-                startActivity(Intent(this, IflyGroupActivity::class.java).putExtra("gid", g.id))
-            }
-            content.addView(card)
+        // 分组标签（横向滚动）
+        val groups = try { io.nekohasekai.sagernet.database.GroupRepo.all() } catch (_: Throwable) { emptyList() }
+        val tabScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, IflyUi.dp(this@IflyConfigActivity, 14), 0, IflyUi.dp(this@IflyConfigActivity, 4))
         }
-        scroll.addView(content)
-        root.addView(scroll)
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (g in groups) {
+            val sel = g.id == currentGid()
+            tabRow.addView(TextView(this).apply {
+                text = g.displayName(); textSize = 15f
+                if (sel) typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
+                background = IflyUi.rounded(if (sel) IflyUi.BLUE else IflyUi.CARD, 999, this@IflyConfigActivity)
+                setPadding(IflyUi.dp(this@IflyConfigActivity, 18), IflyUi.dp(this@IflyConfigActivity, 9),
+                    IflyUi.dp(this@IflyConfigActivity, 18), IflyUi.dp(this@IflyConfigActivity, 9))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = IflyUi.dp(this@IflyConfigActivity, 8) }
+                setOnClickListener {
+                    try { io.nekohasekai.sagernet.database.GroupRepo.setCurrent(g.id) } catch (_: Throwable) {}
+                    recreate()
+                }
+            })
+        }
+        tabScroll.addView(tabRow)
+        content.addView(tabScroll)
+
+        // 流量条（订阅配额）
+        trafficBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(trafficBox)
+        renderTraffic()
+
+        // 操作栏：URL测试 / 连接最快 / 按延迟排序 / 删除不可用
+        val actRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, IflyUi.dp(this@IflyConfigActivity, 10))
+        }
+        fun actBtn(label: String, primary: Boolean, action: () -> Unit) {
+            actRow.addView(IflyUi.pillButton(this, label, primary).apply {
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@IflyConfigActivity, 44), 1f)
+                    .apply { marginEnd = IflyUi.dp(this@IflyConfigActivity, 6) }
+                setOnClickListener { action() }
+            })
+        }
+        actBtn("URL 测试", true) {
+            val ok = try {
+                io.nekohasekai.sagernet.ui.test.TestSessionClient.startGroup(
+                    io.nekohasekai.sagernet.bg.test.TestSpec.KIND_URL, currentGid())
+            } catch (_: Throwable) { false }
+            Toast.makeText(this, if (ok) "测速中，结果自动刷新" else "测速没启动，稍后再试", Toast.LENGTH_SHORT).show()
+        }
+        actBtn("连接最快", false) { connectFastest() }
+        actBtn("按延迟排序", false) { sortByLatency() }
+        actBtn("删除不可用", false) { deleteUnavailable() }
+        content.addView(actRow)
+
+        // 节点列表（卡内滚动）
+        val card = IflyUi.card(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                .apply { bottomMargin = IflyUi.dp(this@IflyConfigActivity, 12) }
+        }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(listBox)
+        card.addView(scroll)
+        content.addView(card)
+        root.addView(content)
         root.addView(IflyUi.bottomNav(this, 2))
         setContentView(root)
+        renderNodes()
+    }
+
+    override fun onResume() { super.onResume(); handler.postDelayed(ticker, 2000) }
+    override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
+
+    private fun members() = try {
+        io.nekohasekai.sagernet.database.ProfileManager.members(currentGid())
+    } catch (_: Throwable) { emptyList() }
+
+    private fun renderTraffic() {
+        trafficBox.removeAllViews()
+        val g = try { io.nekohasekai.sagernet.database.GroupRepo.get(currentGid()) } catch (_: Throwable) { null }
+            ?: return
+        val meta = g.subMetadata
+        if (!meta.hasQuota || meta.total <= 0) return
+        val used = meta.upload + meta.download
+        val pct = (used * 100 / meta.total).toInt().coerceIn(0, 100)
+        val card = IflyUi.card(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = IflyUi.dp(this@IflyConfigActivity, 8); bottomMargin = 0 }
+        }
+        val expire = if (meta.expire > 0) " · 到期 " + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date(meta.expire * 1000)) else ""
+        card.addView(IflyUi.muted(this,
+            "${IflyUi.formatBytes(used)} / ${IflyUi.formatBytes(meta.total)} · $pct%$expire", 14f))
+        val barBg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = IflyUi.rounded(IflyUi.CHIP, 999, this@IflyConfigActivity)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyConfigActivity, 8))
+                .apply { topMargin = IflyUi.dp(this@IflyConfigActivity, 8) }
+        }
+        barBg.addView(View(this).apply {
+            background = IflyUi.rounded(IflyUi.BLUE, 999, this@IflyConfigActivity)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, pct.coerceAtLeast(1).toFloat())
+        })
+        barBg.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, (100 - pct).coerceAtLeast(1).toFloat())
+        })
+        card.addView(barBg)
+        trafficBox.addView(card)
+    }
+
+    private fun renderNodes(onlyLatency: Boolean = false) {
+        try {
+            val list = members()
+            val selected = io.nekohasekai.sagernet.database.DataStore.selectedProxy
+            if (onlyLatency && listBox.childCount == list.size && list.isNotEmpty()) {
+                list.forEachIndexed { i, e ->
+                    val row = listBox.getChildAt(i) as? LinearLayout ?: return@forEachIndexed
+                    val lat = row.getChildAt(1) as? TextView ?: return@forEachIndexed
+                    IflyUi.setTextIfChanged(lat, latencyText(e.latency))
+                }
+                return
+            }
+            listBox.removeAllViews()
+            if (list.isEmpty()) {
+                listBox.addView(IflyUi.muted(this, "没有节点，点右上刷新更新订阅，或 + 添加").apply {
+                    setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, 0)
+                })
+            }
+            for (e in list) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, IflyUi.dp(this@IflyConfigActivity, 12), 0, IflyUi.dp(this@IflyConfigActivity, 12))
+                    setOnClickListener {
+                        try { io.nekohasekai.sagernet.database.DataStore.selectedProxy = e.id } catch (_: Throwable) {}
+                        Toast.makeText(this@IflyConfigActivity, "已选中 ${e.displayName()}", Toast.LENGTH_SHORT).show()
+                        renderNodes()
+                    }
+                    setOnLongClickListener { showNodeMenu(e); true }
+                }
+                row.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(this@IflyConfigActivity).apply {
+                        text = (if (e.id == selected) "✓ " else "") + e.displayName()
+                        textSize = 16f; maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTextColor(IflyUi.TEXT)
+                        if (e.id == selected) typeface = Typeface.DEFAULT_BOLD
+                    })
+                    addView(IflyUi.muted(this@IflyConfigActivity,
+                        e.displayType() + e.displayAddress().let { if (it.isEmpty()) "" else " · $it" } +
+                            if (e.rx + e.tx > 0) " · ↓${IflyUi.formatBytes(e.rx)} ↑${IflyUi.formatBytes(e.tx)}" else "", 13f))
+                })
+                row.addView(TextView(this).apply {
+                    text = latencyText(e.latency); textSize = 15f
+                    setTextColor(if (e.latency > 0) IflyUi.BLUE else IflyUi.MUTED)
+                })
+                listBox.addView(row)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun latencyText(latency: Int) = when {
+        latency > 0 -> "$latency ms"
+        latency < 0 -> "超时"
+        else -> "—"
+    }
+
+    private fun showNodeMenu(e: io.nekohasekai.sagernet.database.ProxyEntity) {
+        val items = arrayOf("编辑", "分享", "删除")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(e.displayName())
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> try {
+                        val g = io.nekohasekai.sagernet.database.GroupRepo.get(currentGid())
+                        startActivity(e.profileSettingsIntent(this@IflyConfigActivity, g?.url?.isNotEmpty() == true))
+                    } catch (ex: Throwable) {
+                        Toast.makeText(this, "打开编辑失败: ${ex.message}", Toast.LENGTH_LONG).show()
+                    }
+                    1 -> {
+                        val link = try { e.exportLink() } catch (_: Throwable) { "" }
+                        if (link.isEmpty()) Toast.makeText(this, "这个节点没有分享链接", Toast.LENGTH_SHORT).show()
+                        else startActivity(Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), "分享节点"))
+                    }
+                    2 -> deleteNodes(listOf(e.id))
+                }
+            }.show()
+    }
+
+    private fun deleteNodes(ids: List<Long>) {
+        Thread {
+            var n = 0
+            for (id in ids) {
+                try {
+                    if (io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.deleteById(id) > 0) n++
+                } catch (_: Throwable) {}
+            }
+            runOnUiThread {
+                Toast.makeText(this, "已删除 $n 个节点", Toast.LENGTH_SHORT).show()
+                renderNodes()
+            }
+        }.start()
+    }
+
+    private fun deleteUnavailable() {
+        val bad = members().filter { it.latency < 0 }
+        if (bad.isEmpty()) {
+            Toast.makeText(this, "没有不可用节点（先 URL 测试）", Toast.LENGTH_SHORT).show(); return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("删除不可用")
+            .setMessage("删除 ${bad.size} 个超时节点？")
+            .setPositiveButton("删除") { _, _ -> deleteNodes(bad.map { it.id }) }
+            .setNegativeButton("取消", null).show()
+    }
+
+    private fun sortByLatency() {
+        val list = members()
+        if (list.isEmpty()) return
+        Thread {
+            try {
+                val sorted = list.sortedWith(compareBy(
+                    { if (it.latency > 0) 0 else 1 }, { if (it.latency > 0) it.latency else Int.MAX_VALUE }))
+                val dao = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
+                sorted.forEachIndexed { i, e -> dao.setUserOrder(e.id, i.toLong()) }
+            } catch (_: Throwable) {}
+            runOnUiThread { renderNodes(); Toast.makeText(this, "已按延迟排序", Toast.LENGTH_SHORT).show() }
+        }.start()
+    }
+
+    private fun connectFastest() {
+        val best = members().filter { it.latency > 0 }.minByOrNull { it.latency }
+        if (best == null) {
+            Toast.makeText(this, "没有测速结果，先 URL 测试", Toast.LENGTH_SHORT).show(); return
+        }
+        try {
+            io.nekohasekai.sagernet.database.DataStore.selectedProxy = best.id
+            startActivity(Intent(this, VpnRequestActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Toast.makeText(this, "连接最快: ${best.displayName()} (${best.latency} ms)", Toast.LENGTH_LONG).show()
+            renderNodes()
+        } catch (e: Throwable) {
+            Toast.makeText(this, "连接失败: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun updateSubscription() {
+        val g = try { io.nekohasekai.sagernet.database.GroupRepo.get(currentGid()) } catch (_: Throwable) { null }
+        try {
+            if (g != null && g.url.isNotEmpty()) {
+                io.nekohasekai.sagernet.group.SubscriptionQueue.refreshGroup(g.id, false)
+                Toast.makeText(this, "正在更新订阅…", Toast.LENGTH_SHORT).show()
+            } else {
+                io.nekohasekai.sagernet.group.SubscriptionQueue.refreshAll(false)
+                Toast.makeText(this, "正在更新全部订阅…", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Throwable) {
+            Toast.makeText(this, "更新失败: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+        handler.postDelayed({ renderTraffic(); renderNodes() }, 4000)
     }
 
     private fun showAddSubscription() {
@@ -821,8 +1015,9 @@ class IflyConfigActivity : ThemedActivity() {
                         )
                         val id = dao.insert(group)
                         io.nekohasekai.sagernet.database.GroupRepo.setCurrent(id)
-                        Toast.makeText(this, "已添加，点刷新更新节点", Toast.LENGTH_LONG).show()
-                        recreate()
+                        io.nekohasekai.sagernet.group.SubscriptionQueue.refreshGroup(id, false)
+                        Toast.makeText(this, "已添加，正在拉取节点…", Toast.LENGTH_LONG).show()
+                        handler.postDelayed({ recreate() }, 4000)
                     }
                 } catch (e: Throwable) {
                     Toast.makeText(this, "添加失败: ${e.message}", Toast.LENGTH_LONG).show()
@@ -857,7 +1052,7 @@ class IflyToolsActivity : ThemedActivity() {
         })
         // 原侧边栏全部融合到工具页
         val entries = listOf(
-            Triple("配置", "节点列表 · 测速", "configuration"),
+            Triple("配置", "节点列表 · 测速", "ifly_config"),
             Triple("分组", "订阅分组管理", "group"),
             Triple("路由", "国内直连 · 国外代理", "route"),
             Triple("设置", "DNS · 通用", "settings"),
@@ -891,6 +1086,7 @@ class IflyToolsActivity : ThemedActivity() {
                 when (nav) {
                     "ifly_home" -> startActivity(Intent(this, IflyHomeActivity::class.java))
                     "ifly_proxy" -> startActivity(Intent(this, SstpLiteActivity::class.java))
+                    "ifly_config" -> startActivity(Intent(this, IflyConfigActivity::class.java))
                     else -> IflyUi.openMain(this, nav)
                 }
             }
