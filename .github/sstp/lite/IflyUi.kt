@@ -463,13 +463,25 @@ class IflyHomeActivity : ThemedActivity() {
                 })
             }
         }
-        val curMode = getSharedPreferences("sstp_lite", MODE_PRIVATE).getInt("mode", 2)
+        var curMode = getSharedPreferences("sstp_lite", MODE_PRIVATE).getInt("mode", 2)
+        val modeBtns = mutableListOf<LinearLayout>()
+        fun paintModes() {
+            modeBtns.forEachIndexed { i, btn ->
+                val sel = i == curMode
+                btn.background = IflyUi.rounded(if (sel) IflyUi.BLUE else IflyUi.CHIP, 20, this@IflyHomeActivity)
+                (btn.getChildAt(0) as ImageView).setColorFilter(if (sel) Color.WHITE else IflyUi.TEXT)
+                (btn.getChildAt(1) as TextView).setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
+            }
+        }
         listOf("规则" to R.drawable.ic_ifly_rule, "全局" to R.drawable.ic_ifly_global,
             "直连" to R.drawable.ic_ifly_direct).forEachIndexed { idx, (label, icon) ->
-            modeRow.addView(modeBtn(label, icon, idx == curMode) {
+            val btn = modeBtn(label, icon, idx == curMode) {
+                curMode = idx
                 getSharedPreferences("sstp_lite", MODE_PRIVATE).edit().putInt("mode", idx).apply()
-                recreate()
-            })
+                paintModes()
+            }
+            modeBtns.add(btn)
+            modeRow.addView(btn)
         }
         modeCard.addView(modeRow)
         content.addView(modeCard)
@@ -645,7 +657,9 @@ class IflyHomeActivity : ThemedActivity() {
 
 /** 配置页（FlClash 复刻）：标题+刷新/排序胶囊+添加，配置卡列表。 */
 class IflyConfigActivity : ThemedActivity() {
-    private var sortByName = false
+    private var sortByName: Boolean
+        get() = getSharedPreferences("sstp_lite", MODE_PRIVATE).getBoolean("config_sort", false)
+        set(v) { getSharedPreferences("sstp_lite", MODE_PRIVATE).edit().putBoolean("config_sort", v).apply() }
     private val handler = Handler(Looper.getMainLooper())
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

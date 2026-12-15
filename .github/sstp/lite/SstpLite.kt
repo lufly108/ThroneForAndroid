@@ -481,7 +481,8 @@ class SstpLiteActivity : ThemedActivity() {
             frontBox.addView(nodeRow(e.displayName(),
                 if (e.latency > 0) "${e.latency} ms" else e.displayType(),
                 e.id == IflyChain.frontId(this)) {
-                IflyChain.prefs(this).edit().putLong("chain_front", e.id).apply(); recreate()
+                IflyChain.prefs(this).edit().putLong("chain_front", e.id).apply()
+                paintRadios(frontBox, fronts.map { it.id }, e.id)
             })
         }
         frontScroll.addView(frontBox)
@@ -505,7 +506,8 @@ class SstpLiteActivity : ThemedActivity() {
             landBox.addView(nodeRow(e.displayName(),
                 e.displayAddress().ifEmpty { "SSTP" },
                 e.id == IflyChain.landingId(this)) {
-                IflyChain.prefs(this).edit().putLong("chain_landing", e.id).apply(); recreate()
+                IflyChain.prefs(this).edit().putLong("chain_landing", e.id).apply()
+                paintRadios(landBox, landings.map { it.id }, e.id)
             })
         }
         landScroll.addView(landBox)
@@ -537,6 +539,16 @@ class SstpLiteActivity : ThemedActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         connector.onActivityResult(requestCode, resultCode)
+    }
+
+    private fun paintRadios(box: LinearLayout, ids: List<Long>, selectedId: Long) {
+        for (i in 0 until box.childCount) {
+            val row = box.getChildAt(i) as? LinearLayout ?: continue
+            val radio = row.getChildAt(1) as? TextView ?: continue
+            val sel = ids.getOrNull(i) == selectedId
+            radio.text = if (sel) "◉" else "○"
+            radio.setTextColor(if (sel) IflyUi.BLUE else IflyUi.MUTED)
+        }
     }
 
     private fun refreshStatus() {
