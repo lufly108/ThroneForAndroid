@@ -52,9 +52,9 @@ for rel in ('core/mobile/context.go', 'core/internal/boxmain/check.go'):
           '\treturn registry\n'
           '}\n')
     # outbound 包类型引用
-    if '"github.com/sagernet/sing-box/outbound"' not in s:
+    if '"github.com/sagernet/sing-box/adapter/outbound"' not in s:
         m = re.search(r'import \(\n', s)
-        s = s[:m.end()] + '\t"github.com/sagernet/sing-box/outbound"\n' + s[m.end():]
+        s = s[:m.end()] + '\t"github.com/sagernet/sing-box/adapter/outbound"\n' + s[m.end():]
     p.write_text(s)
     print(f'[patch] {rel} 已注册 sstp')
 
