@@ -220,3 +220,34 @@ _replace(
 """,
     "ifly_nav_logcat",
 )
+
+
+# 配置节点列表页 Activity
+patch(
+    "app/src/main/AndroidManifest.xml",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyToolsActivity"
+            android:configChanges="uiMode"
+            android:label="工具" />
+""",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyGroupActivity"
+            android:configChanges="uiMode"
+            android:label="配置节点" />
+""",
+    "IflyGroupActivity",
+)
+
+# 工具页下级页返回：回新工具页（finish），不退回原始画面
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    """        onBackPressedDispatcher.addCallback {
+            if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {
+""",
+    """        onBackPressedDispatcher.addCallback {
+            if (intent.getStringExtra("ifly_from") != null) {
+                finish()
+            } else if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {
+""",
+    "ifly_from_back",
+)

@@ -420,7 +420,7 @@ class SstpLiteActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         left.addView(IflyUi.title(this, "状态"))
-        statusChip = IflyUi.chip(this, "未连接").apply {
+        statusChip = IflyUi.chip(this, "未连接").apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = IflyUi.dp(this@SstpLiteActivity, 8) }
@@ -430,9 +430,10 @@ class SstpLiteActivity : ThemedActivity() {
         bigBtn = IflyUi.bigRoundButton(this)
         bigBtn.setOnClickListener {
             statusChip.text = "处理中…"
+            bigBtn.isEnabled = false
             val msg = IflyChain.toggle(this)
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-            statusChip.text = msg
+            bigBtn.postDelayed({ bigBtn.isEnabled = true; refreshStatus() }, 1500)
         }
         row.addView(bigBtn)
         statusCard.addView(row)
@@ -470,13 +471,21 @@ class SstpLiteActivity : ThemedActivity() {
         if (fronts.isEmpty()) frontCard.addView(IflyUi.muted(this, "没有前置节点，到配置页导入订阅").apply {
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
         })
-        for (e in fronts.take(20)) {
-            frontCard.addView(nodeRow(e.displayName(),
+        val frontScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@SstpLiteActivity, 340))
+        }
+        val frontBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (e in fronts) {
+            frontBox.addView(nodeRow(e.displayName(),
                 if (e.latency > 0) "${e.latency} ms" else e.displayType(),
                 e.id == IflyChain.frontId(this)) {
                 IflyChain.prefs(this).edit().putLong("chain_front", e.id).apply(); recreate()
             })
         }
+        frontScroll.addView(frontBox)
+        frontCard.addView(frontScroll)
         content.addView(frontCard)
 
         // SSTP 落地节点列表（从 sstp profile 读）
@@ -486,13 +495,21 @@ class SstpLiteActivity : ThemedActivity() {
         if (landings.isEmpty()) landCard.addView(IflyUi.muted(this, "没有 SSTP 节点，点下方导入").apply {
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
         })
-        for (e in landings.take(30)) {
-            landCard.addView(nodeRow(e.displayName(),
+        val landScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@SstpLiteActivity, 340))
+        }
+        val landBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (e in landings) {
+            landBox.addView(nodeRow(e.displayName(),
                 e.displayAddress().ifEmpty { "SSTP" },
                 e.id == IflyChain.landingId(this)) {
                 IflyChain.prefs(this).edit().putLong("chain_landing", e.id).apply(); recreate()
             })
         }
+        landScroll.addView(landBox)
+        landCard.addView(landScroll)
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
