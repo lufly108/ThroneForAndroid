@@ -81,8 +81,16 @@ func handshakeOnce(ctx context.Context, o HandshakeOptions) (*Conn, error) {
 	if o.Timeout <= 0 {
 		o.Timeout = 20 * time.Second
 	}
+	addr := o.Addr
+	if host, port, err := net.SplitHostPort(o.Addr); err == nil && net.ParseIP(host) == nil {
+		ips, err := resolveDirect(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		addr = net.JoinHostPort(ips[0].String(), port)
+	}
 	d := &net.Dialer{Timeout: o.Timeout}
-	raw, err := d.DialContext(ctx, "tcp", o.Addr)
+	raw, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("sstp: TCP 连接失败: %w", err)
 	}
