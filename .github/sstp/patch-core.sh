@@ -34,6 +34,30 @@ if 'protocol/sstp' not in s:
     p.write_text(s)
     print('[patch] context.go 已注册 sstp')
 
+# 1b) mobile/context.go + boxmain/check.go：Android 实际走 mobile 的 newBoxContext，
+#     只注册 boxmain 会导致 unknown outbound type: sstp
+for rel in ('core/mobile/context.go', 'core/internal/boxmain/check.go'):
+    p = core / rel
+    s = p.read_text()
+    if 'protocol/sstp' in s:
+        continue
+    assert 'include.OutboundRegistry()' in s, f'{rel} 里没找到 OutboundRegistry'
+    s = s.replace('include.OutboundRegistry()', 'sstpOutboundRegistry()', 1)
+    m = re.search(r'import \(\n', s)
+    assert m, f'{rel} 没有 import 块'
+    s = s[:m.end()] + '\tsstp "ThroneCore/internal/protocol/sstp"\n' + s[m.end():]
+    s += ('\nfunc sstpOutboundRegistry() *outbound.Registry {\n'
+          '\tregistry := include.OutboundRegistry()\n'
+          '\tsstp.RegisterOutbound(registry)\n'
+          '\treturn registry\n'
+          '}\n')
+    # outbound 包类型引用
+    if '"github.com/sagernet/sing-box/outbound"' not in s:
+        m = re.search(r'import \(\n', s)
+        s = s[:m.end()] + '\t"github.com/sagernet/sing-box/outbound"\n' + s[m.end():]
+    p.write_text(s)
+    print(f'[patch] {rel} 已注册 sstp')
+
 # 2) script/build_android.sh：TAGS 加 with_sstp
 p = core / 'script/build_android.sh'
 s = p.read_text()
