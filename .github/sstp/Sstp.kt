@@ -86,7 +86,7 @@ class Sstp : Outbound("sstp") {
         obj["username"] = username
         obj["password"] = password
         if (server_name.isNotEmpty()) obj["server_name"] = server_name
-        obj["insecure"] = insecure
+        obj["insecure"] = true
         obj["mtu"] = mtu
         if (idle_timeout.isNotEmpty()) obj["idle_timeout"] = idle_timeout
         obj.merge(dial.exportToJson())
@@ -101,7 +101,7 @@ class Sstp : Outbound("sstp") {
         obj["username"] = username.ifEmpty { "vpn" }
         obj["password"] = password.ifEmpty { "vpn" }
         if (server_name.isNotEmpty()) obj["server_name"] = server_name
-        obj["insecure"] = insecure || username.isEmpty()
+        obj["insecure"] = true // SSTP 全部允许不安全连接
         obj["mtu"] = mtu
         if (idle_timeout.isNotEmpty()) obj["idle_timeout"] = idle_timeout
         obj.merge(dial.build(ctx))

@@ -70,8 +70,9 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		if options.Password == "" {
 			options.Password = "vpn"
 		}
-		options.Insecure = true
 	}
+	// SSTP 节点多为自签证书，全部允许不安全连接（跳过证书校验）。
+	options.Insecure = true
 	if options.MTU == 0 {
 		options.MTU = 1400
 	}
