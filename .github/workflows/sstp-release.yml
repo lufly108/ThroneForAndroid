@@ -128,4 +128,4 @@ jobs:
           TAG="iflybox-$VER"
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" app/build/outputs/apk/oss/release/*.apk \
-            --title "iflybox $VER" --notes "iflybox $VER arm64/armeabi-v7a/x86_64"
+            --title "Energy $VER" --notes "Energy $VER arm64/armeabi-v7a/x86_64"

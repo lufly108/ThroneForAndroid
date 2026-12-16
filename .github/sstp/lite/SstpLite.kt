@@ -246,9 +246,19 @@ object IflyChain {
     fun pick(ctx: android.content.Context, title: String, items: List<io.nekohasekai.sagernet.database.ProxyEntity>,
              key: String, done: () -> Unit) {
         if (items.isEmpty()) { Toast.makeText(ctx, "没有可选节点，先到配置页导入", Toast.LENGTH_SHORT).show(); return }
-        AlertDialog.Builder(ctx).setTitle(title)
-            .setItems(items.map { it.displayName() }.toTypedArray()) { _, i ->
-                prefs(ctx).edit().putLong(key, items[i].id).apply(); done()
+        // 按测速结果排序：已测通的在前（延迟升序），超时靠后，未测最后；显示测速结果
+        val sorted = items.sortedWith(compareBy(
+            { if (it.latency > 0) 0 else if (it.latency < 0) 1 else 2 },
+            { if (it.latency > 0) it.latency else Int.MAX_VALUE }))
+        AlertDialog.Builder(ctx).setTitle(title + "（按延迟排序）")
+            .setItems(sorted.map {
+                it.displayName() + when {
+                    it.latency > 0 -> "  ·  ${it.latency} ms"
+                    it.latency < 0 -> "  ·  超时"
+                    else -> "  ·  未测速"
+                }
+            }.toTypedArray()) { _, i ->
+                prefs(ctx).edit().putLong(key, sorted[i].id).apply(); done()
             }.show()
     }
 }
@@ -265,7 +275,7 @@ class SstpLiteVpnService : VpnService() {
         val port = intent.getIntExtra("port", 443)
         val user = intent.getStringExtra("username") ?: "vpn"
         val pass = intent.getStringExtra("password") ?: "vpn"
-        startForeground(NOTIF_ID, buildNotification("SSTP 直连连接中…"))
+        startForeground(NOTIF_ID, buildNotification("链式 SSTP 连接中…"))
         SstpLiteState.running = true
         SstpLiteState.updateStatus("连接中…")
         thread(name = "sstp-lite-watchdog") {
@@ -291,7 +301,7 @@ class SstpLiteVpnService : VpnService() {
                 val localIP = obj.getString("localIP")
                 val dnsArr = obj.optJSONArray("dns")
                 val builder = Builder()
-                    .setSession("iflybox SSTP 直连")
+                    .setSession("Energy 链式 SSTP")
                     .setMtu(1400)
                     .addAddress(localIP, 32)
                     .addRoute("0.0.0.0", 0)
@@ -358,7 +368,7 @@ class SstpLiteVpnService : VpnService() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "SSTP 直连", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL, "链式 SSTP", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val pi = PendingIntent.getActivity(
@@ -366,7 +376,7 @@ class SstpLiteVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE
         )
         return androidx.core.app.NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle("iflybox SSTP 直连")
+            .setContentTitle("Energy 链式 SSTP")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentIntent(pi)
@@ -384,7 +394,41 @@ class SstpLiteVpnService : VpnService() {
 class SstpLiteActivity : ThemedActivity() {
     private lateinit var statusChip: TextView
     private lateinit var bigBtn: android.widget.ImageButton
+    private lateinit var powerFrame: android.widget.FrameLayout
     private lateinit var connector: SstpLiteConnector
+    private val swipe by lazy { IflyUi.SwipeNav(this, 1) }
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (swipe.onTouch(ev)) return true
+        return super.dispatchTouchEvent(ev)
+    }
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val subViews = mutableMapOf<Long, TextView>()
+    private val ticker = object : Runnable {
+        override fun run() { refreshLatencies(); refreshStatus(); handler.postDelayed(this, 2000) }
+    }
+    override fun onResume() { super.onResume(); handler.postDelayed(ticker, 2000) }
+    override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
+    private fun refreshLatencies() {
+        try {
+            for (e in IflyChain.all()) {
+                val tv = subViews[e.id] ?: continue
+                val base = tv.tag as? String ?: continue
+                val lat = when {
+                    e.latency > 0 -> " · ${e.latency} ms"
+                    e.latency < 0 -> " · 超时"
+                    else -> ""
+                }
+                IflyUi.setTextIfChanged(tv, base + lat)
+            }
+        } catch (_: Throwable) {}
+    }
+    private fun testNodes(ids: List<Long>, label: String) {
+        val ok = try {
+            io.nekohasekai.sagernet.ui.test.TestSessionClient.startProfiles(
+                io.nekohasekai.sagernet.bg.test.TestSpec.KIND_URL, ids)
+        } catch (_: Throwable) { false }
+        Toast.makeText(this, if (ok) "$label 测速中，结果自动刷新" else "测速没启动，稍后再试", Toast.LENGTH_SHORT).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -394,16 +438,14 @@ class SstpLiteActivity : ThemedActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
         }
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             setPadding(IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 44),
                 IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 8))
         }
         content.addView(TextView(this).apply {
-            text = "代理 · 链式"; textSize = 26f; setTextColor(IflyUi.TEXT)
+            text = "链式 SSTP"; textSize = 26f; setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
         })
         content.addView(IflyUi.muted(this, "前置送达，SSTP 出口").apply {
@@ -420,7 +462,7 @@ class SstpLiteActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         left.addView(IflyUi.title(this, "状态"))
-        statusChip = IflyUi.chip(this, "未连接").apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        statusChip = IflyUi.chip(this, "未连接").apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; minWidth = IflyUi.dp(this@SstpLiteActivity, 96); gravity = android.view.Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = IflyUi.dp(this@SstpLiteActivity, 8) }
@@ -430,30 +472,43 @@ class SstpLiteActivity : ThemedActivity() {
         bigBtn = IflyUi.bigRoundButton(this)
         bigBtn.setOnClickListener {
             statusChip.text = "处理中…"
+            IflyUi.setRingActive(powerFrame, true)
             bigBtn.isEnabled = false
             val msg = IflyChain.toggle(this)
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             bigBtn.postDelayed({ bigBtn.isEnabled = true; refreshStatus() }, 1500)
         }
-        row.addView(bigBtn)
+        powerFrame = IflyUi.powerWithRing(this, bigBtn)
+        row.addView(powerFrame)
         statusCard.addView(row)
         content.addView(statusCard)
 
-        fun nodeRow(name: String, sub: String, selected: Boolean, action: () -> Unit): LinearLayout =
+        fun nodeRow(e: io.nekohasekai.sagernet.database.ProxyEntity, sub: String,
+                    selected: Boolean, action: () -> Unit): LinearLayout =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, IflyUi.dp(this@SstpLiteActivity, 12), 0, IflyUi.dp(this@SstpLiteActivity, 12))
+                setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, IflyUi.dp(this@SstpLiteActivity, 10))
                 setOnClickListener { action() }
                 addView(LinearLayout(this@SstpLiteActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     addView(TextView(this@SstpLiteActivity).apply {
-                        text = name; textSize = 16f; maxLines = 1
+                        text = e.displayName(); textSize = 16f; maxLines = 1
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setTextColor(IflyUi.TEXT)
                     })
-                    addView(IflyUi.muted(this@SstpLiteActivity, sub, 13f))
+                    val subView = IflyUi.muted(this@SstpLiteActivity, sub, 13f).apply { tag = sub }
+                    subViews[e.id] = subView
+                    addView(subView)
+                })
+                // 右侧测速按钮
+                addView(IflyUi.pillButton(this@SstpLiteActivity, "测速").apply {
+                    textSize = 13f
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, IflyUi.dp(this@SstpLiteActivity, 40))
+                        .apply { marginEnd = IflyUi.dp(this@SstpLiteActivity, 4) }
+                    setOnClickListener { testNodes(listOf(e.id), e.displayName()) }
                 })
                 addView(TextView(this@SstpLiteActivity).apply {
                     text = if (selected) "◉" else "○"; textSize = 24f
@@ -465,21 +520,34 @@ class SstpLiteActivity : ThemedActivity() {
             }
 
         // 前置节点列表
-        val frontCard = IflyUi.card(this)
-        frontCard.addView(IflyUi.title(this, "前置节点"))
+        val frontCard = IflyUi.card(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                .apply { bottomMargin = IflyUi.dp(this@SstpLiteActivity, 12) }
+        }
+        val frontHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        frontHead.addView(IflyUi.title(this, "前置节点").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        frontHead.addView(IflyUi.pillButton(this, "全部测速").apply {
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, IflyUi.dp(this@SstpLiteActivity, 40))
+            setOnClickListener { testNodes(IflyChain.fronts().map { it.id }, "前置节点") }
+        })
+        frontCard.addView(frontHead)
         val fronts = IflyChain.fronts()
         if (fronts.isEmpty()) frontCard.addView(IflyUi.muted(this, "没有前置节点，到配置页导入订阅").apply {
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
         })
         val frontScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@SstpLiteActivity, 340))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val frontBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (e in fronts) {
-            frontBox.addView(nodeRow(e.displayName(),
-                if (e.latency > 0) "${e.latency} ms" else e.displayType(),
+            frontBox.addView(nodeRow(e, e.displayType(),
                 e.id == IflyChain.frontId(this)) {
                 IflyChain.prefs(this).edit().putLong("chain_front", e.id).apply()
                 paintRadios(frontBox, fronts.map { it.id }, e.id)
@@ -490,21 +558,34 @@ class SstpLiteActivity : ThemedActivity() {
         content.addView(frontCard)
 
         // SSTP 落地节点列表（从 sstp profile 读）
-        val landCard = IflyUi.card(this)
-        landCard.addView(IflyUi.title(this, "SSTP 落地节点"))
+        val landCard = IflyUi.card(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                .apply { bottomMargin = IflyUi.dp(this@SstpLiteActivity, 12) }
+        }
+        val landHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        landHead.addView(IflyUi.title(this, "SSTP 落地节点").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        landHead.addView(IflyUi.pillButton(this, "全部测速").apply {
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, IflyUi.dp(this@SstpLiteActivity, 40))
+            setOnClickListener { testNodes(IflyChain.landings().map { it.id }, "SSTP 落地节点") }
+        })
+        landCard.addView(landHead)
         val landings = IflyChain.landings()
         if (landings.isEmpty()) landCard.addView(IflyUi.muted(this, "没有 SSTP 节点，点下方导入").apply {
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
         })
         val landScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@SstpLiteActivity, 340))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val landBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (e in landings) {
-            landBox.addView(nodeRow(e.displayName(),
-                e.displayAddress().ifEmpty { "SSTP" },
+            landBox.addView(nodeRow(e, e.displayAddress().ifEmpty { "SSTP" },
                 e.id == IflyChain.landingId(this)) {
                 IflyChain.prefs(this).edit().putLong("chain_landing", e.id).apply()
                 paintRadios(landBox, landings.map { it.id }, e.id)
@@ -528,11 +609,11 @@ class SstpLiteActivity : ThemedActivity() {
         landCard.addView(btnRow)
         content.addView(landCard)
 
-        scroll.addView(content)
-        root.addView(scroll)
+        root.addView(content)
         root.addView(IflyUi.bottomNav(this, 1))
         setContentView(root)
         refreshStatus()
+        refreshLatencies()
     }
 
     @Deprecated("Deprecated in Java")
@@ -544,7 +625,7 @@ class SstpLiteActivity : ThemedActivity() {
     private fun paintRadios(box: LinearLayout, ids: List<Long>, selectedId: Long) {
         for (i in 0 until box.childCount) {
             val row = box.getChildAt(i) as? LinearLayout ?: continue
-            val radio = row.getChildAt(1) as? TextView ?: continue
+            val radio = row.getChildAt(2) as? TextView ?: continue
             val sel = ids.getOrNull(i) == selectedId
             radio.text = if (sel) "◉" else "○"
             radio.setTextColor(if (sel) IflyUi.BLUE else IflyUi.MUTED)
@@ -558,6 +639,7 @@ class SstpLiteActivity : ThemedActivity() {
             st.started -> "链式连接中…"
             else -> "未连接"
         }
+        if (::powerFrame.isInitialized) IflyUi.setRingActive(powerFrame, st.connected || st.started)
     }
 
     private fun showImport() {

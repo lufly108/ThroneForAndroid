@@ -131,7 +131,7 @@ if '"sstp://"' not in s:
 PYEOF
 
 
-# 桌面图标（冰蓝头像）+ 应用名 iflybox
+# 桌面图标（Energy 黑白石头）+ 应用名 Energy
 HERE=$(cd "$(dirname "$0")" && pwd)
 for d in "$HERE"/icons/mipmap-*; do
   name=$(basename "$d")
@@ -147,12 +147,12 @@ import pathlib as _pl
 _nb = _pl.Path('nb4a.properties')
 if _nb.exists():
     _t = _nb.read_text()
-    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.14', _t)
+    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.15', _t)
     _nb.write_text(_t)
-s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>iflybox\g<2>', s)
-s = re.sub(r'(<string name="app_name_long"[^>]*>)[^<]*(</string>)', r'\g<1>iflybox\g<2>', s)
+s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)
+s = re.sub(r'(<string name="app_name_long"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)
 p.write_text(s)
-print("[patch] 应用名已改为 iflybox")
+print("[patch] 应用名已改为 Energy")
 PYEOF
 
 
@@ -170,6 +170,8 @@ PYEOF
 cp "$HERE/lite/IflyUi.kt" "app/src/main/java/io/nekohasekai/sagernet/ui/IflyUi.kt"
 cp "$HERE/lite/SstpLite.kt" "app/src/main/java/io/nekohasekai/sagernet/ui/SstpLite.kt"
 cp "$HERE"/lite/drawable/ic_ifly_*.xml "app/src/main/res/drawable/"
+mkdir -p "app/src/main/res/anim"
+cp "$HERE"/lite/anim/ifly_*.xml "app/src/main/res/anim/"
 python3 "$HERE/lite/patch-lite.py"
 echo "[patch] 极简 SSTP 直连页已接入"
 

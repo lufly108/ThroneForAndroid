@@ -319,3 +319,67 @@ patch(
 """,
     "ifly_no_drawer",
 )
+
+
+# --- 2.1.15 ---
+# 工具下级页宿主 IflyMainActivity（标准 launchMode，返回回工具页）
+patch(
+    "app/src/main/AndroidManifest.xml",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyGroupActivity"
+            android:configChanges="uiMode"
+            android:label="配置节点" />
+""",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyMainActivity"
+            android:configChanges="uiMode"
+            android:label="Energy" />
+""",
+    "IflyMainActivity",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    "class MainActivity : ThemedActivity(),",
+    "open class MainActivity : ThemedActivity(),",
+    "open class MainActivity",
+)
+# SSTP 直连改名链式 SSTP（Manifest/抽屉）
+for _path in ("app/src/main/AndroidManifest.xml", "app/src/main/res/menu/main_drawer_menu.xml"):
+    _p = pathlib.Path(_path)
+    _s = _p.read_text()
+    if "SSTP 直连" in _s:
+        _p.write_text(_s.replace("SSTP 直连", "链式 SSTP"))
+        print(f"[patch] {_path} SSTP 直连 -> 链式 SSTP")
+
+# 关于页：项目卡文字全删，改为一句话
+def _about():
+    pp = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt")
+    ss = pp.read_text()
+    if "没有动态的日子" in ss:
+        print("[patch] AboutFragment 已有新文案，跳过")
+        return
+    import re
+    pat = re.compile(
+        r"                \.addCard\(\n"
+        r"                    MaterialAboutCard\.Builder\(\)\n"
+        r"                        \.outline\(true\)\n"
+        r"                        \.title\(R\.string\.project\)\n"
+        r".*?"
+        r"                        \.build\(\)\)\n",
+        re.S,
+    )
+    new = (
+        "                .addCard(\n"
+        "                    MaterialAboutCard.Builder()\n"
+        "                        .outline(true)\n"
+        "                        .addItem(\n"
+        "                            MaterialAboutActionItem.Builder()\n"
+        "                                .text(\"没有动态的日子 都在努力上班\")\n"
+        "                                .build())\n"
+        "                        .build())\n"
+    )
+    ss2, n = pat.subn(new, ss, count=1)
+    assert n == 1, "AboutFragment 项目卡没匹配到"
+    pp.write_text(ss2)
+    print("[patch] AboutFragment 项目文字已替换")
+_about()
