@@ -421,6 +421,11 @@ class IflyHomeActivity : ThemedActivity() {
     private val downHistory = ArrayDeque<Float>()
     private var wasConnected = false
     private var lastExitTry = 0L
+    private var exitIdentity = ""
+    private var exitFetchedFor = ""
+    private var exitListenerWrapped = false
+    private var inRefresh = false
+    private lateinit var notesView: IflyMusicNotesView
     private val swipe by lazy { IflyUi.SwipeNav(this, 0) }
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (swipe.onTouch(ev)) return true
@@ -515,6 +520,12 @@ class IflyHomeActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         statusChip = IflyUi.chip(this, "未运行").apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; width = IflyUi.dp(this@IflyHomeActivity, 112); gravity = Gravity.CENTER }
+        notesView = IflyMusicNotesView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                IflyUi.dp(this@IflyHomeActivity, 68), IflyUi.dp(this@IflyHomeActivity, 38)
+            ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 8) }
+        }
+        statusRow.addView(notesView)
         statusRow.addView(statusChip)
         statusCard.addView(statusRow)
 
@@ -883,7 +894,9 @@ class IflyHomeActivity : ThemedActivity() {
     }
 
     private fun refresh() {
-        try { refreshInner() } catch (_: Throwable) { }
+        if (inRefresh) return
+        inRefresh = true
+        try { refreshInner() } catch (_: Throwable) { } finally { inRefresh = false }
     }
 
     private fun refreshInner() {
@@ -896,32 +909,54 @@ class IflyHomeActivity : ThemedActivity() {
         IflyUi.setTextIfChanged(nodeName, shown?.displayName() ?: liteNode?.name ?: "未选择节点")
         IflyUi.setTextIfChanged(nodeServer, shown?.displayAddress()?.ifEmpty { "—" }
             ?: liteNode?.let { "${it.host}:${it.port}" } ?: "—")
-        // 出站国家：只在刚连上时查一次，失败冷却 60 秒，不覆盖他人 listener，不每秒重试
+        // 出口国家：以当前模式的出口节点为准（链式=落地，Energy=该节点），
+        // ExitIp 是旧界面 StatsBar 管生命周期的，新界面必须自己清旧值再查，
+        // 否则上次前置/单节点的国家（如 JP）会一直顶替落地国家（如 KR）。
         val state0 = io.nekohasekai.sagernet.database.DataStore.serviceState
-        if (state0.connected && !wasConnected) lastExitTry = 0L
+        val identity = "$mode:${shown?.id ?: -1}"
+        if (state0.connected && identity != exitIdentity) {
+            exitIdentity = identity
+            exitFetchedFor = ""
+            lastExitTry = 0L
+            try { io.nekohasekai.sagernet.widget.ExitIp.clear() } catch (_: Throwable) {}
+        }
+        if (!state0.connected && exitIdentity.isNotEmpty()) {
+            exitIdentity = ""
+            exitFetchedFor = ""
+            try { io.nekohasekai.sagernet.widget.ExitIp.clear() } catch (_: Throwable) {}
+        }
         wasConnected = state0.connected
         if (state0.connected) try {
             val exit = io.nekohasekai.sagernet.widget.ExitIp
+            if (exit.info != null && exitFetchedFor.isEmpty()) exitFetchedFor = identity
             if (io.nekohasekai.sagernet.database.DataStore.exitCountryLookup &&
-                exit.info == null && !exit.refreshing &&
+                exitFetchedFor != identity && exit.info == null && !exit.refreshing &&
                 System.currentTimeMillis() - lastExitTry > 60_000) {
                 lastExitTry = System.currentTimeMillis()
-                val prev = exit.listener
-                exit.listener = { prev?.invoke(); refresh() }
+                if (!exitListenerWrapped) {
+                    exitListenerWrapped = true
+                    val prev = exit.listener
+                    exit.listener = { prev?.invoke(); refresh() }
+                }
                 exit.ensure()
             }
         } catch (_: Throwable) {}
-        val exitCode = try {
+        val exitCode = if (state0.connected && exitFetchedFor == identity) try {
             io.nekohasekai.sagernet.widget.ExitIp.info?.countryCode?.takeIf { it.isNotEmpty() }
-        } catch (_: Throwable) { null }
+        } catch (_: Throwable) { null } else null
         val code = exitCode
             ?: shown?.testCountry?.takeIf { it.length == 2 }
             ?: shown?.let { Regex("(?<![A-Z])([A-Z]{2})(?![A-Z])").find(it.displayName())?.groupValues?.get(1) }
-            ?: liteNode?.let { Regex("(?<![A-Z])([A-Z]{2})(?![A-Z])").find(it.name)?.groupValues?.get(1) }
+            ?: if (shown == null) liteNode?.let {
+                Regex("(?<![A-Z])([A-Z]{2})(?![A-Z])").find(it.name)?.groupValues?.get(1)
+            } else null
         IflyUi.setTextIfChanged(countryBadge, if (code != null) {
             val flag = code.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
             "$flag $code"
         } else "--")
+        if (::notesView.isInitialized) {
+            notesView.setActive(state0.connected || SstpLiteState.running)
+        }
         // 前置/落地胶囊带测速结果，后台测速完前台每秒刷新可见
         fun latText(e: io.nekohasekai.sagernet.database.ProxyEntity?) = when {
             e == null -> ""
@@ -1979,5 +2014,72 @@ class IflyDisclaimerActivity : ThemedActivity() {
         root.addView(content)
         root.addView(IflyUi.bottomNav(this, 3, selfFinish = true))
         setContentView(root)
+    }
+}
+
+/** 手绘 Canvas 动态音符：连接时飘动，未连接弱动；不用 symbol 字体。 */
+class IflyMusicNotesView(ctx: Context) : View(ctx) {
+    private var active = false
+    private var phase = 0f
+    private var running = false
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val seeds = floatArrayOf(0.12f, 0.34f, 0.55f, 0.74f, 0.9f)
+    private val speeds = floatArrayOf(0.9f, 1.25f, 0.75f, 1.1f, 0.95f)
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!running) return
+            phase += if (active) 0.011f else 0.0025f
+            invalidate()
+            postDelayed(this, 33)
+        }
+    }
+    fun setActive(on: Boolean) { active = on }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!running) { running = true; post(ticker) }
+    }
+    override fun onDetachedFromWindow() {
+        running = false
+        removeCallbacks(ticker)
+        super.onDetachedFromWindow()
+    }
+    private fun drawNote(canvas: Canvas, x: Float, y: Float, scale: Float,
+                         color: Int, alpha: Int) {
+        paint.color = color
+        paint.alpha = alpha
+        paint.style = Paint.Style.FILL
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(-18f)
+        canvas.drawOval(-7f * scale, -4.5f * scale, 7f * scale, 4.5f * scale, paint)
+        canvas.restore()
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2.2f * scale
+        paint.strokeCap = Paint.Cap.ROUND
+        val stemX = x + 6.2f * scale
+        canvas.drawLine(stemX, y - 1f * scale, stemX, y - 17f * scale, paint)
+        val flag = android.graphics.Path().apply {
+            moveTo(stemX, y - 17f * scale)
+            quadTo(stemX + 8f * scale, y - 15f * scale, stemX + 7f * scale, y - 7f * scale)
+            quadTo(stemX + 4f * scale, y - 11f * scale, stemX, y - 10f * scale)
+        }
+        paint.style = Paint.Style.FILL
+        canvas.drawPath(flag, paint)
+        paint.alpha = 255
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width == 0 || height == 0) return
+        val colors = intArrayOf(IflyUi.BLUE, IflyUi.GRAD_A, IflyUi.GRAD_B)
+        for (i in seeds.indices) {
+            val t = (phase * speeds[i] + seeds[i] * 1.7f) % 1f
+            val sway = kotlin.math.sin((phase * 6f + i * 1.9f).toDouble()).toFloat()
+            val x = width * seeds[i] + sway * width * 0.035f
+            val y = height * (0.92f - t * 0.72f)
+            val fade = kotlin.math.sin(t * Math.PI).toFloat()
+            val alpha = ((if (active) 235 else 90) * fade).toInt().coerceIn(0, 255)
+            val scale = (0.72f + (i % 3) * 0.16f) * height / 42f
+            drawNote(canvas, x, y, scale, colors[i % colors.size], alpha)
+        }
     }
 }
