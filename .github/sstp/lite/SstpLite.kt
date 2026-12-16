@@ -247,6 +247,48 @@ object IflyChain {
     fun setConnMode(ctx: android.content.Context, mode: Int) {
         prefs(ctx).edit().putInt("conn_mode", mode.coerceIn(0, 1)).apply()
     }
+    /** 实际运行模式：以选中配置类型为准（chain=链式，其余=Energy），不看偏好。 */
+    fun actualMode(): Int {
+        val sel = try { io.nekohasekai.sagernet.database.DataStore.selectedProxy } catch (_: Throwable) { -1L }
+        val e = all().firstOrNull { it.id == sel }
+        return if (e == null || e.type == "chain" || e.type == "sstp") 0 else 1
+    }
+    @Volatile var switchingUntil = 0L
+    private fun stopLite(ctx: android.content.Context) {
+        if (SstpLiteState.running) try {
+            ctx.startService(android.content.Intent(ctx, SstpLiteVpnService::class.java)
+                .setAction(SstpLiteVpnService.ACTION_STOP))
+        } catch (_: Throwable) {}
+    }
+    /**
+     * 切换模式只开一个：运行中切换直接换选中配置并 reload 重连（旧模式随之关），
+     * 不再只改偏好让两边状态重叠。未运行时只对齐选中配置。返回提示（空=无提示）。
+     */
+    fun switchMode(ctx: android.content.Context, mode: Int): String = try {
+        val target = mode.coerceIn(0, 1)
+        setConnMode(ctx, target)
+        stopLite(ctx)
+        val id = if (target == 0) ensureChain(ctx) else singleId(ctx)
+        val state = io.nekohasekai.sagernet.database.DataStore.serviceState
+        when {
+            id < 0 -> {
+                if (state.started) io.nekohasekai.sagernet.SagerNet.stopService()
+                if (target == 0) "没有前置或 SSTP 落地节点，已断开" else "没有订阅节点，已断开"
+            }
+            state.started -> {
+                io.nekohasekai.sagernet.database.DataStore.selectedProxy = id
+                switchingUntil = System.currentTimeMillis() + 4000
+                io.nekohasekai.sagernet.SagerNet.reloadService()
+                if (target == 0) "已切换到链式，正在重连" else "已切换到 Energy，正在重连"
+            }
+            else -> {
+                io.nekohasekai.sagernet.database.DataStore.selectedProxy = id
+                ""
+            }
+        }
+    } catch (e: Throwable) {
+        "切换失败: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+    }
     /** 单节点模式的节点：已选中的非链式/非 SSTP 节点，否则前置列表第一个。 */
     fun singleId(ctx: android.content.Context): Long {
         val sel = try { io.nekohasekai.sagernet.database.DataStore.selectedProxy } catch (_: Throwable) { -1L }
@@ -259,6 +301,7 @@ object IflyChain {
      * 未授权才走授权页，且不加 NEW_TASK、无转场动画。
      */
     fun startDirect(ctx: android.content.Context) {
+        stopLite(ctx)
         val needConsent = try {
             io.nekohasekai.sagernet.database.DataStore.serviceMode ==
                 io.nekohasekai.sagernet.Key.MODE_VPN &&
@@ -274,7 +317,9 @@ object IflyChain {
     /** 单节点开关：订阅节点直连，不加 SSTP。 */
     fun toggleSingle(ctx: android.content.Context): String = try {
         val state = io.nekohasekai.sagernet.database.DataStore.serviceState
-        if (state.canStop) {
+        if (state.canStop && actualMode() != 1) {
+            switchMode(ctx, 1)
+        } else if (state.canStop) {
             io.nekohasekai.sagernet.SagerNet.stopService(); "已断开"
         } else if (fronts().isEmpty()) {
             "没有订阅节点，先到配置页导入订阅"
@@ -293,7 +338,9 @@ object IflyChain {
     /** 点击必有反馈：任何异常都转成提示文字，绝不静默。 */
     fun toggle(ctx: android.content.Context): String = try {
         val state = io.nekohasekai.sagernet.database.DataStore.serviceState
-        if (state.canStop) {
+        if (state.canStop && actualMode() != 0) {
+            switchMode(ctx, 0)
+        } else if (state.canStop) {
             io.nekohasekai.sagernet.SagerNet.stopService(); "已断开链式"
         } else if (fronts().isEmpty()) {
             "没有前置节点，先到配置页导入 VLESS"

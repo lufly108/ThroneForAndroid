@@ -488,7 +488,9 @@ class IflyHomeActivity : ThemedActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener {
                     if (IflyChain.connMode(this@IflyHomeActivity) != i) {
-                        IflyChain.setConnMode(this@IflyHomeActivity, i)
+                        val msg = IflyChain.switchMode(this@IflyHomeActivity, i)
+                        if (msg.isNotEmpty()) Toast.makeText(
+                            this@IflyHomeActivity, msg, Toast.LENGTH_SHORT).show()
                         paintModeSeg(); refresh()
                     }
                 }
@@ -926,9 +928,12 @@ class IflyHomeActivity : ThemedActivity() {
             "订阅节点 ${IflyChain.fronts().size} 个 · SSTP 落地 ${IflyChain.landings().size} 个 · 点此管理")
         val state = io.nekohasekai.sagernet.database.DataStore.serviceState
         val running = SstpLiteState.running
+        val runMode = if (state.started) IflyChain.actualMode() else mode
         IflyUi.setTextIfChanged(statusChip, when {
-            state.connected -> if (mode == 1) "Energy 已连接" else "链式已连接"
-            state.started -> if (mode == 1) "Energy 连接中…" else "链式连接中…"
+            state.started && System.currentTimeMillis() < IflyChain.switchingUntil ->
+                if (runMode == 1) "切换到 Energy…" else "切换到链式…"
+            state.connected -> if (runMode == 1) "Energy 已连接" else "链式已连接"
+            state.started -> if (runMode == 1) "Energy 连接中…" else "链式连接中…"
             running -> SstpLiteState.status
             else -> "未运行"
         })
@@ -1411,7 +1416,10 @@ class IflyConfigActivity : ThemedActivity() {
             // 单节点直连：切到单节点模式，仪表盘电源与此一致
             IflyChain.setConnMode(this, 1)
             io.nekohasekai.sagernet.database.DataStore.selectedProxy = best.id
-            IflyChain.startDirect(this)
+            if (st.started) {
+                IflyChain.switchingUntil = System.currentTimeMillis() + 4000
+                io.nekohasekai.sagernet.SagerNet.reloadService()
+            } else IflyChain.startDirect(this)
             Toast.makeText(this, "连接最快: ${best.displayName()} (${best.latency} ms)", Toast.LENGTH_SHORT).show()
             renderNodes()
         } catch (e: Throwable) {
