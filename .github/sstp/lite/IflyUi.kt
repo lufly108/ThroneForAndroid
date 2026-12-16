@@ -879,7 +879,7 @@ class IflyHomeActivity : ThemedActivity() {
             intent.hasExtra("target_page") -> intent.getIntExtra("target_page", 0)
             intent.hasExtra("importTexts") -> 2
             savedInstanceState != null -> savedInstanceState.getInt("shell_page", 0)
-            else -> getSharedPreferences("sstp_lite", Context.MODE_PRIVATE).getInt("shell_page", 0)
+            else -> 0 // 启动回仪表盘（主题 recreate 走 savedInstanceState 恢复原页）
         }.coerceIn(0, 3)
         current = initial
         pager.setCurrentItem(initial, false)
@@ -898,7 +898,7 @@ class IflyHomeActivity : ThemedActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (::pages.isInitialized) pages.forEach { it.onPageActivityResult(requestCode, resultCode, data) }
+        if (::pages.isInitialized) pages[current].onPageActivityResult(requestCode, resultCode, data)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
