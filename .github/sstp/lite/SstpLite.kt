@@ -195,6 +195,8 @@ object IflyChain {
         if (fresh.isNotEmpty()) { cache = fresh; cacheAt = now }
         return fresh
     }
+    /** 增删改后失效缓存，否则 1.2 秒内 all() 看不到刚建/刚删的配置，会重复建链式。 */
+    fun invalidate() { cache = emptyList(); cacheAt = 0L }
     fun fronts() = all().filter { it.type != "sstp" && it.type != "chain" }
     fun landings() = all().filter { it.type == "sstp" }
     fun prefs(ctx: android.content.Context) = SstpLiteStore.prefs(ctx)
@@ -207,36 +209,67 @@ object IflyChain {
         return if (landings().any { it.id == id }) id else landings().firstOrNull()?.id ?: -1
     }
     fun nameOf(id: Long): String = all().firstOrNull { it.id == id }?.displayName() ?: "未选择"
-    /** 找或建链式配置并设为选中，返回 chain profile id。 */
+    /**
+     * 只保留一个链式配置（2.1.19 去重）：找全部 type==chain，选 keeper
+     * （优先精确匹配当前[前置,落地]，其次当前选中——不删正在运行的，其次第一个），
+     * keeper 更新为当前[前置,落地]+名 Energy，其余删除；选中指向被删的改指 keeper。
+     * 前置/落地缺失时也先清理重复到只剩一个再返回 -1。
+     */
     fun ensureChain(ctx: android.content.Context): Long {
+        val dao = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
         val f = frontId(ctx); val l = landingId(ctx)
-        if (f < 0 || l < 0) return -1
-        val existing = all().firstOrNull { e ->
-            e.type == "chain" && (e.outbound as? io.nekohasekai.sagernet.outbound.types.Chain)
-                ?.list?.toList() == listOf(f, l)
+        val chains = all().filter { it.type == "chain" }
+        val selected = try {
+            io.nekohasekai.sagernet.database.DataStore.selectedProxy
+        } catch (_: Throwable) { -1L }
+        fun chainList(e: io.nekohasekai.sagernet.database.ProxyEntity) =
+            (e.outbound as? io.nekohasekai.sagernet.outbound.types.Chain)?.list?.toList()
+        val keeper = chains.firstOrNull { f >= 0 && l >= 0 && chainList(it) == listOf(f, l) }
+            ?: chains.firstOrNull { it.id == selected }
+            ?: chains.firstOrNull()
+        val extras = chains.filter { it.id != keeper?.id }
+        if (extras.isNotEmpty()) {
+            try { dao.deleteByIds(extras.map { it.id }) } catch (_: Throwable) {}
+            if (keeper != null && extras.any { it.id == selected }) {
+                try {
+                    io.nekohasekai.sagernet.database.DataStore.selectedProxy = keeper.id
+                } catch (_: Throwable) {}
+            }
+            invalidate()
         }
-        // 旧版链式配置名含 ifly，用户可见（通知标题/配置列表），统一改 Energy
-        try {
-            val dao0 = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
-            for (e in all()) {
-                val ob = e.outbound as? io.nekohasekai.sagernet.outbound.types.Chain
-                if (ob != null && ob.name.contains("ifly", ignoreCase = true)) {
+        if (f < 0 || l < 0) {
+            // 缺节点也要把 keeper 名字统一 Energy（旧版名含 ifly，用户可见）
+            if (keeper != null) {
+                val ob = keeper.outbound as? io.nekohasekai.sagernet.outbound.types.Chain
+                if (ob != null && ob.name != "Energy") {
                     ob.name = "Energy"
-                    dao0.updateProxy(e.putOutbound(ob))
+                    try { dao.updateProxy(keeper.putOutbound(ob)) } catch (_: Throwable) {}
+                    invalidate()
                 }
             }
-        } catch (_: Throwable) {}
-        val id = existing?.id ?: run {
+            return -1
+        }
+        val id = if (keeper != null) {
+            val ob = (keeper.outbound as? io.nekohasekai.sagernet.outbound.types.Chain)
+                ?: io.nekohasekai.sagernet.outbound.types.Chain()
+            if (ob.list.toList() != listOf(f, l) || ob.name != "Energy") {
+                ob.name = "Energy"; ob.list = arrayListOf(f, l)
+                dao.updateProxy(keeper.putOutbound(ob))
+                invalidate()
+            }
+            keeper.id
+        } else {
             val chain = io.nekohasekai.sagernet.outbound.types.Chain().apply {
                 name = "Energy"; list = arrayListOf(f, l)
             }
             // gid=0 违反 profiles->groups 外键会抛 SQLiteConstraintException，必须用当前分组
             val gid = io.nekohasekai.sagernet.database.GroupRepo.currentId()
-            val dao = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
             val entity = io.nekohasekai.sagernet.database.ProxyEntity(
                 groupId = gid, userOrder = dao.nextOrder(gid)
             ).putOutbound(chain)
-            dao.addProxy(entity)
+            val newId = dao.addProxy(entity)
+            invalidate()
+            newId
         }
         io.nekohasekai.sagernet.database.DataStore.selectedProxy = id
         return id
@@ -518,7 +551,7 @@ class SstpLiteActivity : ThemedActivity() {
     private val ticker = object : Runnable {
         override fun run() { refreshLatencies(); refreshStatus(); handler.postDelayed(this, 2000) }
     }
-    override fun onResume() { super.onResume(); IflyUi.replayNav(); handler.postDelayed(ticker, 2000) }
+    override fun onResume() { super.onResume(); IflyUi.replayNav(this); handler.postDelayed(ticker, 2000) }
     override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { IflyUi.goPage(this, 1, 0) }
@@ -769,6 +802,7 @@ class SstpLiteActivity : ThemedActivity() {
                                 groupId = gid, userOrder = dao.nextOrder(gid)
                             ).putOutbound(ob)
                             dao.addProxy(entity); added++
+                            IflyChain.invalidate()
                         }
                     }
                 } catch (e: Throwable) {

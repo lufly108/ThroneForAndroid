@@ -167,37 +167,144 @@ object IflyUi {
         ).apply { marginEnd = dp(ctx, 8) }
     }
 
-    // 底栏指示器跨页滑动：goPage 记下出发页，目标页底栏创建/恢复时把胶囊滑过去
+    // ---- 底栏胶囊与页面转场同步（2.1.19，仿 FlClash 切换效果）----
+    // 页面整页 100% 横向平移（anim/ifly_slide_*，300ms，fast_out_slow_in），
+    // 胶囊用同一条 PathInterpolator(0.4,0,0.2,1) 同时长滑动，图标/文字颜色随进度渐变。
+    // goPage 记下出发页 + 已拖进度 + 剩余时长，目标页底栏创建/恢复时从该进度续滑，不跳位。
     var navFrom = -1
-    private var navIndicator: View? = null
-    private var navSelected = 0
+    private var navProgress = 0f
+    private var navDuration = 300L
+    // consumeNav 的 post 待执行标记：防 onResume 的 replayNav 抢先把胶囊归位造成一帧跳位
+    private var navPendingBar: java.lang.ref.WeakReference<NavBar>? = null
 
-    private fun slideIndicator(indicator: View, parent: View, selected: Int, animate: Boolean) {
-        indicator.post {
-            val w = parent.width
-            if (w <= 0) return@post
-            val pad = dp(parent.context, 6)
-            val itemW = (w - pad * 2) / 4
-            indicator.layoutParams = FrameLayout.LayoutParams(itemW, parent.height - pad * 2)
-                .apply { topMargin = pad }
-            val target = (pad + itemW * selected).toFloat()
-            if (animate && navFrom in 0..3 && navFrom != selected) {
-                indicator.translationX = (pad + itemW * navFrom).toFloat()
-                indicator.animate().translationX(target).setDuration(260)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
-            } else {
-                indicator.translationX = target
+    private class NavBar(
+        val indicator: View, val selected: Int,
+        val icons: List<ImageView>, val labels: List<TextView>,
+        val pad: Int, val itemW: Int
+    ) {
+        fun pos(i: Int) = (pad + itemW * i).toFloat()
+    }
+    // 按 Activity 存底栏：CLEAR_TOP 复用旧页时 replayNav 找到的是该页自己的胶囊，
+    // 不会被后来创建的页面（配置子页/免责声明页）顶掉。
+    private val navBars = java.util.WeakHashMap<Activity, NavBar>()
+
+    private val NAV_EVAL = android.animation.ArgbEvaluator()
+    private fun navInterpolator() =
+        android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
+
+    private fun paintNav(bar: NavBar, from: Int, to: Int, fraction: Float) {
+        val f = fraction.coerceIn(0f, 1f)
+        for (i in 0..3) {
+            val color = when {
+                from == to -> if (i == to) Color.WHITE else MUTED
+                i == from -> NAV_EVAL.evaluate(f, Color.WHITE, MUTED) as Int
+                i == to -> NAV_EVAL.evaluate(f, MUTED, Color.WHITE) as Int
+                else -> MUTED
             }
-            navFrom = selected
+            bar.icons[i].setColorFilter(color)
+            bar.labels[i].setTextColor(color)
+            bar.labels[i].typeface =
+                if ((i == to && (from == to || f >= 0.5f)) || (i == from && from != to && f < 0.5f))
+                    Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
     }
 
-    /** 页面恢复时（CLEAR_TOP 复用旧页）补播指示器滑动。 */
-    fun replayNav() {
-        val ind = navIndicator ?: return
-        if (!ind.isAttachedToWindow) { navFrom = navSelected; return }
-        val parent = ind.parent as? View ?: return
-        if (navFrom in 0..3 && navFrom != navSelected) slideIndicator(ind, parent, navSelected, true)
+    /** 胶囊从 from→to 的 fraction 处滑完（或滑回），颜色同步渐变。 */
+    private fun animateNav(bar: NavBar, from: Int, to: Int, fraction: Float, duration: Long) {
+        val startX = bar.pos(from) + (bar.pos(to) - bar.pos(from)) * fraction.coerceIn(0f, 1f)
+        bar.indicator.animate().cancel()
+        bar.indicator.translationX = startX
+        paintNav(bar, from, to, fraction)
+        if (from == to || duration <= 0) {
+            bar.indicator.translationX = bar.pos(to)
+            paintNav(bar, to, to, 1f)
+            return
+        }
+        bar.indicator.animate().translationX(bar.pos(to))
+            .setDuration(duration)
+            .setInterpolator(navInterpolator())
+            .setUpdateListener {
+                val span = bar.pos(to) - bar.pos(from)
+                val f = if (span == 0f) 1f else
+                    ((bar.indicator.translationX - bar.pos(from)) / span).coerceIn(0f, 1f)
+                paintNav(bar, from, to, f)
+            }
+            .withEndAction { paintNav(bar, to, to, 1f) }
+            .start()
+    }
+
+    /** 目标页底栏就绪：消费 goPage 记下的出发页/进度，胶囊与页面转场同步续滑。 */
+    private fun consumeNav(bar: NavBar) {
+        val from = navFrom
+        val progress = navProgress
+        val duration = navDuration
+        navFrom = bar.selected; navProgress = 0f; navDuration = 300L
+        if (from in 0..3 && from != bar.selected) {
+            // 位置已同步预置（见 bottomNav），post 只为与窗口转场同帧起步，不等布局定位置
+            navPendingBar = java.lang.ref.WeakReference(bar)
+            bar.indicator.post {
+                if (navPendingBar?.get() === bar) navPendingBar = null
+                animateNav(bar, from, bar.selected, progress, duration)
+            }
+        } else {
+            bar.indicator.animate().cancel()
+            bar.indicator.translationX = bar.pos(bar.selected)
+            paintNav(bar, bar.selected, bar.selected, 1f)
+        }
+    }
+
+    /** 页面恢复时（CLEAR_TOP 复用旧页）补播胶囊滑动；无待播则归位选中。 */
+    fun replayNav(activity: Activity) {
+        val bar = navBars[activity] ?: return
+        if (navPendingBar?.get() === bar) return // 胶囊续滑已排队，等它与转场同步起步
+        if (navFrom in 0..3 && navFrom != bar.selected) consumeNav(bar)
+        else if (navFrom == bar.selected || navFrom == -1) {
+            // 拖拽同步可能把胶囊留在半路（如弹簧动画被打断），恢复时归位
+            bar.indicator.animate().cancel()
+            bar.indicator.translationX = bar.pos(bar.selected)
+            paintNav(bar, bar.selected, bar.selected, 1f)
+        }
+    }
+
+    /** 跟手拖拽时当前页胶囊同步移动：fraction=页面已拖比例（0..1）。 */
+    fun dragNav(activity: Activity, from: Int, to: Int, fraction: Float) {
+        val bar = navBars[activity] ?: return
+        bar.indicator.animate().cancel()
+        if (to !in 0..3 || to == from) {
+            bar.indicator.translationX = bar.pos(from)
+            paintNav(bar, from, from, 1f)
+            return
+        }
+        val f = fraction.coerceIn(0f, 1f)
+        bar.indicator.translationX = bar.pos(from) + (bar.pos(to) - bar.pos(from)) * f
+        paintNav(bar, from, to, f)
+    }
+
+    /** 松手未换页：胶囊与页面一起弹回。 */
+    fun springNav(activity: Activity, from: Int, to: Int, duration: Long) {
+        val bar = navBars[activity] ?: return
+        if (to !in 0..3 || to == from) {
+            bar.indicator.animate().cancel()
+            bar.indicator.translationX = bar.pos(from)
+            paintNav(bar, from, from, 1f)
+            return
+        }
+        val span = bar.pos(to) - bar.pos(from)
+        val f = if (span == 0f) 0f else
+            ((bar.indicator.translationX - bar.pos(from)) / span).coerceIn(0f, 1f)
+        // 反向播：从当前进度滑回 from，颜色按同一进度回退
+        bar.indicator.animate().cancel()
+        bar.indicator.animate().translationX(bar.pos(from))
+            .setDuration(duration)
+            .setInterpolator(navInterpolator())
+            .setUpdateListener {
+                val ff = if (span == 0f) 0f else
+                    ((bar.indicator.translationX - bar.pos(from)) / span).coerceIn(0f, 1f)
+                paintNav(bar, from, to, ff)
+            }
+            .withEndAction { paintNav(bar, from, from, 1f) }
+            .start()
+        paintNav(bar, from, to, f)
     }
 
     /** 浮动胶囊底栏：仪表盘 / 链式 / 配置 / 工具，选中胶囊横向滑动。 */
@@ -217,14 +324,25 @@ object IflyUi {
                 bottomMargin = dp(activity, 14); topMargin = dp(activity, 6)
             }
         }
-        val indicator = View(activity).apply { background = gradient(999, activity) }
+        // 同步算几何（屏宽-左右边距18dp*2-内边距6dp*2），首帧前就把胶囊放到
+        // 出发页→选中页的进度位置，不等 post 布局，避免首帧跳位。
+        val pad = dp(activity, 6)
+        val frameW = activity.resources.displayMetrics.widthPixels - dp(activity, 36)
+        val itemW = (frameW - pad * 2) / 4
+        val indicator = View(activity).apply {
+            background = gradient(999, activity)
+            layoutParams = FrameLayout.LayoutParams(itemW, dp(activity, 56))
+                .apply { topMargin = pad }
+        }
         frame.addView(indicator)
         val nav = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(activity, 6), dp(activity, 6), dp(activity, 6), dp(activity, 6))
+            setPadding(pad, pad, pad, pad)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        val iconViews = mutableListOf<ImageView>()
+        val labelViews = mutableListOf<TextView>()
         labels.forEachIndexed { i, label ->
             val color = if (i == selected) Color.WHITE else MUTED
             val item = LinearLayout(activity).apply {
@@ -233,31 +351,75 @@ object IflyUi {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 setOnClickListener { if (i == selected && selfFinish) activity.finish() else goPage(activity, selected, i) }
             }
-            item.addView(ImageView(activity).apply {
+            val icon = ImageView(activity).apply {
                 setImageResource(icons[i])
                 setColorFilter(color)
                 layoutParams = LinearLayout.LayoutParams(dp(activity, 23), dp(activity, 23))
-            })
-            item.addView(TextView(activity).apply {
+            }
+            val text = TextView(activity).apply {
                 text = label
                 gravity = Gravity.CENTER
                 textSize = 11.5f
                 setTextColor(color)
                 if (i == selected) typeface = Typeface.DEFAULT_BOLD
-            })
+            }
+            iconViews.add(icon); labelViews.add(text)
+            item.addView(icon)
+            item.addView(text)
             nav.addView(item)
         }
         frame.addView(nav)
-        navIndicator = indicator
-        navSelected = selected
-        slideIndicator(indicator, frame, selected, true)
+        val bar = NavBar(indicator, selected, iconViews, labelViews, pad, itemW)
+        navBars[activity] = bar
+        // 预置胶囊位置+颜色到转场起点，consumeNav 再与页面动画同步起步续滑
+        if (navFrom in 0..3 && navFrom != selected) {
+            val f = navProgress.coerceIn(0f, 1f)
+            indicator.translationX = bar.pos(navFrom) + (bar.pos(selected) - bar.pos(navFrom)) * f
+            paintNav(bar, navFrom, selected, f)
+        } else {
+            indicator.translationX = bar.pos(selected)
+        }
+        consumeNav(bar)
         return frame
     }
 
-    /** 底栏/滑动换页：横向滑动动画，CLEAR_TOP 复用已有页不堆栈。 */
-    fun goPage(activity: Activity, from: Int, to: Int) {
+    // 跟手松手分档续滑：按已拖比例选最近档位，窗口动画起点≈手指松开位置，
+    // 时长按剩余距离缩短（与 anim xml 内 duration 一致），胶囊同进度同时长。
+    private val NAV_TIERS = listOf(0, 15, 30, 45, 60, 75, 90)
+    private fun tierFor(progress: Float): Int =
+        NAV_TIERS.minByOrNull { kotlin.math.abs(it - progress * 100) } ?: 0
+    private fun tierDuration(tier: Int): Long =
+        maxOf(80L, Math.round(300.0 * (100 - tier) / 100.0))
+
+    private fun slideAnims(toRight: Boolean, tier: Int): Pair<Int, Int> =
+        if (toRight) when (tier) { // 去右页：新页从右入，旧页向左出
+            15 -> R.anim.ifly_slide_in_right_15 to R.anim.ifly_slide_out_left_15
+            30 -> R.anim.ifly_slide_in_right_30 to R.anim.ifly_slide_out_left_30
+            45 -> R.anim.ifly_slide_in_right_45 to R.anim.ifly_slide_out_left_45
+            60 -> R.anim.ifly_slide_in_right_60 to R.anim.ifly_slide_out_left_60
+            75 -> R.anim.ifly_slide_in_right_75 to R.anim.ifly_slide_out_left_75
+            90 -> R.anim.ifly_slide_in_right_90 to R.anim.ifly_slide_out_left_90
+            else -> R.anim.ifly_slide_in_right to R.anim.ifly_slide_out_left
+        } else when (tier) { // 去左页：新页从左入，旧页向右出
+            15 -> R.anim.ifly_slide_in_left_15 to R.anim.ifly_slide_out_right_15
+            30 -> R.anim.ifly_slide_in_left_30 to R.anim.ifly_slide_out_right_30
+            45 -> R.anim.ifly_slide_in_left_45 to R.anim.ifly_slide_out_right_45
+            60 -> R.anim.ifly_slide_in_left_60 to R.anim.ifly_slide_out_right_60
+            75 -> R.anim.ifly_slide_in_left_75 to R.anim.ifly_slide_out_right_75
+            90 -> R.anim.ifly_slide_in_left_90 to R.anim.ifly_slide_out_right_90
+            else -> R.anim.ifly_slide_in_left to R.anim.ifly_slide_out_right
+        }
+
+    /**
+     * 底栏/滑动换页：整页横向平移，CLEAR_TOP 复用已有页不堆栈。
+     * [progress] 为跟手已拖比例（点底栏=0），转场从该进度分档续滑不跳变。
+     */
+    fun goPage(activity: Activity, from: Int, to: Int, progress: Float = 0f) {
         if (to == from || to !in 0..3) return
+        val tier = tierFor(progress.coerceIn(0f, 1f))
         navFrom = from
+        navProgress = tier / 100f
+        navDuration = tierDuration(tier)
         val cls = when (to) {
             0 -> IflyHomeActivity::class.java
             1 -> SstpLiteActivity::class.java
@@ -267,21 +429,24 @@ object IflyUi {
         activity.startActivity(Intent(activity, cls).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         })
-        if (to > from) activity.overridePendingTransition(
-            R.anim.ifly_slide_in_right, R.anim.ifly_slide_out_left)
-        else activity.overridePendingTransition(
-            R.anim.ifly_slide_in_left, R.anim.ifly_slide_out_right)
+        val (enter, exit) = slideAnims(to > from, tier)
+        activity.overridePendingTransition(enter, exit)
     }
 
     /**
-     * 跟手横向滑动换页：横向明显占优才接管（纵向列表照常滚动），
-     * 页面随手指位移，松手过阈值换页、否则弹回。横向滚动条区域内不接管。
+     * 跟手横向滑动换页（仿 FlClash）：横向明显占优才接管（纵向列表照常滚动，
+     * 横向滚动条区域内不接管），页面 1:1 跟手、胶囊同步，边缘页橡皮筋阻力；
+     * 松手按位移比例（22% 屏宽）或 fling 速度（600dp/s）判定换页，
+     * 换页从当前位移分档续滑不弹回原位，未过阈值页面+胶囊一起弹回。
      */
     class SwipeNav(private val activity: Activity, private val index: Int) {
         private var downX = 0f
         private var downY = 0f
         private var engaged = false
         private var blocked = false
+        private var engageDx = 0f
+        private var dragTarget = -1
+        private var tracker: android.view.VelocityTracker? = null
 
         private fun root(): View? =
             (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
@@ -300,24 +465,35 @@ object IflyUi {
             return false
         }
 
+        /** 原始位移→页面位移：有目标页 1:1，边缘方向橡皮筋（越拉越费劲）。 */
+        private fun shiftFor(raw: Float, width: Int): Float {
+            val target = index + if (raw < 0) 1 else -1
+            if (target in 0..3) return raw
+            val limit = width * 0.22f
+            val a = kotlin.math.abs(raw)
+            return kotlin.math.sign(raw) * limit * (1f - kotlin.math.exp(-a / limit))
+        }
+
         fun onTouch(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = ev.x; downY = ev.y; engaged = false
+                    downX = ev.x; downY = ev.y; engaged = false; dragTarget = -1
+                    tracker?.recycle()
+                    tracker = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
                     val r = root()
                     blocked = r != null && inHorizontalScroller(
                         r, ev.rawX.toInt(), ev.rawY.toInt())
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    tracker?.addMovement(ev)
                     if (blocked) return false
                     val dx = ev.x - downX
                     val dy = ev.y - downY
                     if (!engaged) {
-                        val target = index + if (dx < 0) 1 else -1
                         if (kotlin.math.abs(dx) > dp(activity, 16) &&
-                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f &&
-                            target in 0..3) {
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f) {
                             engaged = true
+                            engageDx = dx // 扣掉接管阈值，位移从 0 起 1:1 跟手不跳
                             val cancel = MotionEvent.obtain(ev)
                             cancel.action = MotionEvent.ACTION_CANCEL
                             root()?.dispatchTouchEvent(cancel)
@@ -325,23 +501,56 @@ object IflyUi {
                         } else return false
                     }
                     val r = root() ?: return true
-                    val maxShift = r.width * 0.55f
-                    r.translationX = (dx * 0.85f).coerceIn(-maxShift, maxShift)
+                    r.animate().cancel()
+                    val raw = dx - engageDx
+                    val shift = shiftFor(raw, r.width)
+                    r.translationX = shift
+                    dragTarget = index + if (raw < 0) 1 else -1
+                    val progress = if (r.width > 0)
+                        kotlin.math.abs(shift) / r.width else 0f
+                    dragNav(activity, index, dragTarget, progress)
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    tracker?.addMovement(ev)
+                    val vxDp = if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        tracker?.computeCurrentVelocity(1000)
+                        (tracker?.xVelocity ?: 0f) / activity.resources.displayMetrics.density
+                    } else 0f
+                    tracker?.recycle(); tracker = null
                     if (!engaged) return false
                     engaged = false
-                    val dx = ev.x - downX
                     val r = root()
-                    if (ev.actionMasked == MotionEvent.ACTION_UP &&
-                        kotlin.math.abs(dx) > dp(activity, 72)) {
-                        r?.translationX = 0f
-                        goPage(activity, index, index + if (dx < 0) 1 else -1)
-                    } else {
-                        r?.animate()?.translationX(0f)?.setDuration(180)
-                            ?.setInterpolator(android.view.animation.DecelerateInterpolator())?.start()
+                    val width = r?.width ?: activity.resources.displayMetrics.widthPixels
+                    val shift = r?.translationX ?: 0f
+                    val progress = if (width > 0) kotlin.math.abs(shift) / width else 0f
+                    // fling 优先：速度够快按速度方向换页；否则看位移比例
+                    val flingTarget = when {
+                        vxDp <= -600f -> index + 1
+                        vxDp >= 600f -> index - 1
+                        else -> -1
                     }
+                    val target = when {
+                        flingTarget in 0..3 -> flingTarget
+                        progress >= 0.22f && dragTarget in 0..3 -> dragTarget
+                        else -> -1
+                    }
+                    if (target in 0..3) {
+                        // 清零 root 与 startActivity 同帧：窗口动画分档起点≈松手位置，
+                        // 页面不先弹回原位再滑出（旧版生硬跳变根因）
+                        r?.animate()?.cancel()
+                        r?.translationX = 0f
+                        // fling 方向与位移方向相反时不带进度，避免动画起点跳到反侧
+                        val effProgress = if ((target > index && shift < 0) ||
+                            (target < index && shift > 0)) progress else 0f
+                        goPage(activity, index, target, effProgress)
+                    } else {
+                        val duration = (160 + progress * 200).toLong().coerceIn(160L, 280L)
+                        r?.animate()?.translationX(0f)?.setDuration(duration)
+                            ?.setInterpolator(navInterpolator())?.start()
+                        springNav(activity, index, dragTarget, duration)
+                    }
+                    dragTarget = -1
                     return true
                 }
             }
@@ -831,7 +1040,7 @@ class IflyHomeActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
-        IflyUi.replayNav()
+        IflyUi.replayNav(this)
         paintModeSeg()
         if (outboundBtns.isNotEmpty()) paintOutbound()
         try { svcConn.connect(this, svcCallback) } catch (_: Throwable) {}
@@ -1208,7 +1417,7 @@ class IflyConfigActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
-        IflyUi.replayNav()
+        IflyUi.replayNav(this)
         try { io.nekohasekai.sagernet.group.SubscriptionQueue.register(subCallback) } catch (_: Throwable) {}
         handler.removeCallbacks(ticker)
         handler.postDelayed(ticker, 1000)
@@ -1359,6 +1568,7 @@ class IflyConfigActivity : ThemedActivity() {
                     if (io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.deleteById(id) > 0) n++
                 } catch (_: Throwable) {}
             }
+            IflyChain.invalidate()
             runOnUiThread {
                 try {
                     if (io.nekohasekai.sagernet.database.DataStore.selectedProxy in ids) {
@@ -1483,7 +1693,7 @@ class IflyConfigActivity : ThemedActivity() {
 
 /** 工具页（新界面）：入口卡片，点卡进旧下级页，底栏保留。 */
 class IflyToolsActivity : ThemedActivity() {
-    override fun onResume() { super.onResume(); IflyUi.replayNav() }
+    override fun onResume() { super.onResume(); IflyUi.replayNav(this) }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { IflyUi.goPage(this, 3, 0) }
     private val swipe by lazy { IflyUi.SwipeNav(this, 3) }
@@ -1790,7 +2000,7 @@ class IflySparkView(ctx: Context) : View(ctx) {
 object IflyOutbound {
     val LABELS = listOf("规则", "全局", "直连")
     val DESCS = listOf(
-        "规则：国内域名/IP 直连（国内 DNS 解析），其余走代理",
+        "规则：内网/国内/苹果/微软直连，广告与 PCDN 拦截，AI/GitHub/谷歌及海外走代理，国外 QUIC 阻断回落 TCP",
         "全局：全部走代理（局域网直连）",
         "直连：全部不走代理"
     )
@@ -1814,6 +2024,7 @@ object IflyOutbound {
         )
         val proxy = io.nekohasekai.sagernet.route.OutboundIds.PROXY
         val direct = io.nekohasekai.sagernet.route.OutboundIds.DIRECT
+        val block = io.nekohasekai.sagernet.route.OutboundIds.BLOCK
         fun rule(ruleName: String, outbound: Long,
                  init: io.nekohasekai.sagernet.route.RouteRule.() -> Unit) =
             io.nekohasekai.sagernet.route.RouteRule().apply {
@@ -1821,12 +2032,57 @@ object IflyOutbound {
             }
         when (mode) {
             0 -> {
+                // 老板 15 条分流（v2ray 规则导入，顺序即优先级，2.1.19）：
+                // 字段间是 AND，QUIC 国内放行拆域名/后缀/IP 三条防变窄；
+                // block=BLOCK 生成 reject，广告拦截 no_drop 防 SYN 重试卡顿，
+                // UDP443 阻断不加 no_drop 快速回落 TCP；海外兜底=default proxy。
                 default_outbound_id = proxy
                 rules = mutableListOf(
-                    rule("局域网直连", direct) { ip_is_private = true },
-                    rule("国内域名直连", direct) { rule_set = mutableListOf("geosite-cn") },
-                    rule("cn 域名直连", direct) { domain_suffix = mutableListOf("cn") },
-                    rule("国内 IP 直连", direct) { rule_set = mutableListOf("geoip-cn") }
+                    rule("内网 IP 直连", direct) { ip_is_private = true },
+                    rule("内网域名直连", direct) { rule_set = mutableListOf("geosite-private") },
+                    rule("B站PCDN屏蔽", block) {
+                        domain_suffix = mutableListOf(
+                            "mcdn.bilivideo.com", "mcdn.bilivideo.cn",
+                            "edge.mountaintoys.cn", "h2.smtcdns.net")
+                    },
+                    rule("广告拦截", block) {
+                        rule_set = mutableListOf("geosite-category-ads-all"); no_drop = true
+                    },
+                    rule("AI服务代理", proxy) {
+                        domain_suffix = mutableListOf(
+                            "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com",
+                            "anthropic.com", "claude.ai", "gemini.google.com",
+                            "aistudio.google.com", "ai.google.dev", "perplexity.ai",
+                            "copilot.microsoft.com", "cursor.com", "midjourney.com", "poe.com",
+                            "character.ai", "x.ai", "grok.com", "mistral.ai", "cohere.com",
+                            "elevenlabs.io", "huggingface.co")
+                    },
+                    rule("国内域名QUIC放行", direct) {
+                        network = "udp"; port = mutableListOf("443")
+                        rule_set = mutableListOf("geosite-cn")
+                    },
+                    rule("国内域名QUIC放行(后缀)", direct) {
+                        network = "udp"; port = mutableListOf("443")
+                        domain_suffix = mutableListOf(
+                            "douyin.com", "douyinvod.com", "douyinpic.com", "snssdk.com",
+                            "amemv.com", "zjcdn.com", "bytecdn.cn", "bilibili.com",
+                            "bilivideo.com", "hdslb.com")
+                    },
+                    rule("国内IP QUIC放行", direct) {
+                        network = "udp"; port = mutableListOf("443")
+                        rule_set = mutableListOf("geoip-cn")
+                    },
+                    rule("UDP443阻断(仅国外)", block) {
+                        network = "udp"; port = mutableListOf("443")
+                    },
+                    rule("GitHub代理", proxy) { rule_set = mutableListOf("geosite-github") },
+                    rule("谷歌代理", proxy) { rule_set = mutableListOf("geosite-google") },
+                    rule("大陆域名直连", direct) { rule_set = mutableListOf("geosite-cn") },
+                    rule("cn域名直连", direct) { domain_suffix = mutableListOf("cn") },
+                    rule("大陆IP直连", direct) { rule_set = mutableListOf("geoip-cn") },
+                    rule("苹果国内直连", direct) { rule_set = mutableListOf("geosite-apple-cn") },
+                    // 微软直连排在 AI(copilot.microsoft.com 代理)之后，Copilot 仍走代理
+                    rule("微软直连", direct) { rule_set = mutableListOf("geosite-microsoft") }
                 )
             }
             1 -> {
@@ -1846,12 +2102,17 @@ object IflyOutbound {
         // 2.1.18 参数迁移：旧版已建档案不会自动更新规则/DNS，必须原地重写一次，
         // 否则国内分流仍用旧参数（国内慢根因之一）。之后尊重用户自己的修改。
         val migrate = !prefs.getBoolean("outbound_params_v18", false)
+        // 2.1.19 分流导入：只原地重写规则档案（mode 0）为老板 15 条规则并默认生效，
+        // 全局/直连档案不动；迁移后尊重用户后续修改，不再覆盖。
+        val migrate19 = !prefs.getBoolean("outbound_params_v19", false)
         val existing = io.nekohasekai.sagernet.database.RouteManager.usable()
         for (mode in 0..2) {
             val found = existing.firstOrNull { it.name == NAMES[mode] }
             ids[mode] = when {
                 found == null -> io.nekohasekai.sagernet.database.RouteManager.save(profile(mode))
                 migrate -> io.nekohasekai.sagernet.database.RouteManager.save(
+                    profile(mode).apply { id = found.id })
+                migrate19 && mode == 0 -> io.nekohasekai.sagernet.database.RouteManager.save(
                     profile(mode).apply { id = found.id })
                 else -> found.id
             }
@@ -1869,6 +2130,21 @@ object IflyOutbound {
                 ds.rulesetMirror = 1
             } catch (_: Throwable) {}
             prefs.edit().putBoolean("outbound_params_v18", true).apply()
+        }
+        if (migrate19) {
+            try {
+                // 规则集镜像走 jsDelivr（国内可达），新 geosite/geoip 集才能拉下来
+                io.nekohasekai.sagernet.database.DataStore.rulesetMirror = 1
+            } catch (_: Throwable) {}
+            prefs.edit().putBoolean("outbound_params_v19", true).apply()
+            // 当前就是规则模式且服务运行中：重连使新分流立即生效；
+            // 在全局/直连/自定义时不强行切换模式。
+            try {
+                if (currentMode() == 0 &&
+                    io.nekohasekai.sagernet.database.DataStore.serviceState.started) {
+                    io.nekohasekai.sagernet.SagerNet.reloadService()
+                }
+            } catch (_: Throwable) {}
         }
         if (!prefs.getBoolean("outbound_init", false)) {
             applyMode(0)
