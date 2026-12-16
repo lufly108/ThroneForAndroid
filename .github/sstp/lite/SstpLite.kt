@@ -492,7 +492,7 @@ class SstpLiteActivity : ThemedActivity() {
                 IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 8))
         }
         content.addView(TextView(this).apply {
-            text = "链式 SSTP"; textSize = 26f; setTextColor(IflyUi.TEXT)
+            text = "Energy"; textSize = 26f; setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
         })
         content.addView(IflyUi.muted(this, "前置送达，SSTP 出口").apply {
