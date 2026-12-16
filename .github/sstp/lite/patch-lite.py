@@ -365,7 +365,8 @@ def _about():
         r"                        \.outline\(true\)\n"
         r"                        \.title\(R\.string\.project\)\n"
         r".*?"
-        r"                        \.build\(\)\)\n",
+        r"                        \.build\(\)\)\n"
+        r"                \.build\(\)\n",
         re.S,
     )
     new = (
@@ -377,6 +378,7 @@ def _about():
         "                                .text(\"没有动态的日子 都在努力上班\")\n"
         "                                .build())\n"
         "                        .build())\n"
+        "                .build()\n"
     )
     ss2, n = pat.subn(new, ss, count=1)
     assert n == 1, "AboutFragment 项目卡没匹配到"
