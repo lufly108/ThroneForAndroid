@@ -425,7 +425,7 @@ class IflyHomeActivity : ThemedActivity() {
     private var exitFetchedFor = ""
     private var exitListenerWrapped = false
     private var inRefresh = false
-    private lateinit var notesView: IflyMusicNotesView
+    private lateinit var notesView: IflyWaveBarsView
     private val swipe by lazy { IflyUi.SwipeNav(this, 0) }
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (swipe.onTouch(ev)) return true
@@ -520,12 +520,6 @@ class IflyHomeActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         statusChip = IflyUi.chip(this, "未运行").apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; width = IflyUi.dp(this@IflyHomeActivity, 112); gravity = Gravity.CENTER }
-        notesView = IflyMusicNotesView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                IflyUi.dp(this@IflyHomeActivity, 68), IflyUi.dp(this@IflyHomeActivity, 38)
-            ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 8) }
-        }
-        statusRow.addView(notesView)
         statusRow.addView(statusChip)
         statusCard.addView(statusRow)
 
@@ -576,6 +570,12 @@ class IflyHomeActivity : ThemedActivity() {
         powerFrame = IflyUi.powerWithRing(this, bigBtn)
         midRow.addView(powerFrame)
         statusCard.addView(midRow)
+        notesView = IflyWaveBarsView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 46)
+            ).apply { bottomMargin = IflyUi.dp(this@IflyHomeActivity, 10) }
+        }
+        statusCard.addView(notesView)
 
         val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val runCol = LinearLayout(this).apply {
@@ -1027,6 +1027,7 @@ class IflyHomeActivity : ThemedActivity() {
         while (downHistory.size > 30) downHistory.removeFirst()
         if (::upSpark.isInitialized) upSpark.setData(upHistory.toList())
         if (::downSpark.isInitialized) downSpark.setData(downHistory.toList())
+        if (::notesView.isInitialized) notesView.setLevel(upRateNow + downRateNow)
         val sinceMs = when {
             connectedSince > 0 -> connectedSince
             running -> try { JSONObject(Mobile.sstpLiteStats()).optLong("since") * 1000 } catch (_: Throwable) { 0L }
@@ -2017,23 +2018,29 @@ class IflyDisclaimerActivity : ThemedActivity() {
     }
 }
 
-/** 手绘 Canvas 动态音符：连接时飘动，未连接弱动；不用 symbol 字体。 */
-class IflyMusicNotesView(ctx: Context) : View(ctx) {
+/** 手绘 Canvas 霓虹波形条（参考老板图）：竖条镜像跳动，随真实速度律动，0 速低幅呼吸。 */
+class IflyWaveBarsView(ctx: Context) : View(ctx) {
     private var active = false
+    private var level = 0f
+    private var levelTarget = 0f
     private var phase = 0f
     private var running = false
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val seeds = floatArrayOf(0.12f, 0.34f, 0.55f, 0.74f, 0.9f)
-    private val speeds = floatArrayOf(0.9f, 1.25f, 0.75f, 1.1f, 0.95f)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val ticker = object : Runnable {
         override fun run() {
             if (!running) return
-            phase += if (active) 0.011f else 0.0025f
+            level += (levelTarget - level) * 0.12f
+            phase += if (active) 0.045f + level * 0.16f else 0.012f
             invalidate()
             postDelayed(this, 33)
         }
     }
-    fun setActive(on: Boolean) { active = on }
+    fun setActive(on: Boolean) { active = on; if (!on) levelTarget = 0f }
+    /** rate: 上+下字节/秒，对数映射到 0..1（约 10 MB/s 拉满）。 */
+    fun setLevel(rate: Long) {
+        levelTarget = if (rate <= 0) 0f else
+            (kotlin.math.log10(rate.toDouble() + 1) / 7.0).toFloat().coerceIn(0.08f, 1f)
+    }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (!running) { running = true; post(ticker) }
@@ -2043,43 +2050,43 @@ class IflyMusicNotesView(ctx: Context) : View(ctx) {
         removeCallbacks(ticker)
         super.onDetachedFromWindow()
     }
-    private fun drawNote(canvas: Canvas, x: Float, y: Float, scale: Float,
-                         color: Int, alpha: Int) {
-        paint.color = color
-        paint.alpha = alpha
-        paint.style = Paint.Style.FILL
-        canvas.save()
-        canvas.translate(x, y)
-        canvas.rotate(-18f)
-        canvas.drawOval(-7f * scale, -4.5f * scale, 7f * scale, 4.5f * scale, paint)
-        canvas.restore()
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2.2f * scale
-        paint.strokeCap = Paint.Cap.ROUND
-        val stemX = x + 6.2f * scale
-        canvas.drawLine(stemX, y - 1f * scale, stemX, y - 17f * scale, paint)
-        val flag = android.graphics.Path().apply {
-            moveTo(stemX, y - 17f * scale)
-            quadTo(stemX + 8f * scale, y - 15f * scale, stemX + 7f * scale, y - 7f * scale)
-            quadTo(stemX + 4f * scale, y - 11f * scale, stemX, y - 10f * scale)
-        }
-        paint.style = Paint.Style.FILL
-        canvas.drawPath(flag, paint)
-        paint.alpha = 255
+    private fun lerpColor(a: Int, b: Int, t: Float): Int {
+        fun ch(c: Int, shift: Int) = (c shr shift) and 0xFF
+        val r = (ch(a, 16) + (ch(b, 16) - ch(a, 16)) * t).toInt()
+        val g = (ch(a, 8) + (ch(b, 8) - ch(a, 8)) * t).toInt()
+        val bl = (ch(a, 0) + (ch(b, 0) - ch(a, 0)) * t).toInt()
+        return Color.rgb(r, g, bl)
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width == 0 || height == 0) return
-        val colors = intArrayOf(IflyUi.BLUE, IflyUi.GRAD_A, IflyUi.GRAD_B)
-        for (i in seeds.indices) {
-            val t = (phase * speeds[i] + seeds[i] * 1.7f) % 1f
-            val sway = kotlin.math.sin((phase * 6f + i * 1.9f).toDouble()).toFloat()
-            val x = width * seeds[i] + sway * width * 0.035f
-            val y = height * (0.92f - t * 0.72f)
-            val fade = kotlin.math.sin(t * Math.PI).toFloat()
-            val alpha = ((if (active) 235 else 90) * fade).toInt().coerceIn(0, 255)
-            val scale = (0.72f + (i % 3) * 0.16f) * height / 42f
-            drawNote(canvas, x, y, scale, colors[i % colors.size], alpha)
+        val bars = 40
+        val midY = height / 2f
+        val amp = if (active) 0.22f + level * 0.78f else 0.13f
+        val breath = 0.75f + 0.25f * kotlin.math.sin(phase * 1.4f).toFloat()
+        // 中线辉光
+        paint.color = IflyUi.GRAD_A
+        paint.alpha = if (active) 150 else 70
+        paint.strokeWidth = 2f
+        canvas.drawLine(0f, midY, width.toFloat(), midY, paint)
+        for (i in 0 until bars) {
+            val x = width * (i + 0.5f) / bars
+            val envelope = 0.35f + 0.65f * kotlin.math.abs(
+                kotlin.math.sin(phase * 2.1f + i * 0.62f) *
+                    kotlin.math.sin(phase * 0.9f + i * 1.37f)).toFloat()
+            val h = (height * 0.46f) * amp * breath * envelope
+            val color = lerpColor(IflyUi.GRAD_A, IflyUi.GRAD_B, i.toFloat() / (bars - 1))
+            // 辉光层 + 本体 + 下方镜像倒影
+            paint.color = color
+            paint.alpha = if (active) 70 else 36
+            paint.strokeWidth = width / bars * 0.62f
+            canvas.drawLine(x, midY - h, x, midY + h * 0.82f, paint)
+            paint.alpha = if (active) 245 else 130
+            paint.strokeWidth = width / bars * 0.30f
+            canvas.drawLine(x, midY - h, x, midY, paint)
+            paint.alpha = if (active) 120 else 60
+            canvas.drawLine(x, midY, x, midY + h * 0.82f, paint)
         }
+        paint.alpha = 255
     }
 }
