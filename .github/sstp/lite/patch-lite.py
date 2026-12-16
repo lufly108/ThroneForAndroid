@@ -645,3 +645,26 @@ _replace(
         }""",
     "ifly_back_d_no_tint_config",
 )
+
+
+# --- 2.1.23 桌面图标长按快捷菜单 ---
+def _shortcuts():
+    pp = pathlib.Path("app/src/main/AndroidManifest.xml")
+    ss = pp.read_text()
+    if "ifly_shortcuts" in ss:
+        print("[patch] Manifest 已有 ifly_shortcuts，跳过")
+        return
+    anchor = """                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>"""
+    assert anchor in ss, "IflyHomeActivity LEANBACK 锚点没匹配到"
+    ss = ss.replace(anchor, """                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/ifly_shortcuts" />
+        </activity>""", 1)
+    pp.write_text(ss)
+    print("[patch] 长按快捷菜单 meta-data 已加入")
+_shortcuts()

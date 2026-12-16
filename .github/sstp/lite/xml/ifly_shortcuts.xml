@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Energy 2.1.23 桌面图标长按快捷菜单：切换/启用/禁用/扫码 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="toggle"
+        android:enabled="true"
+        android:icon="@drawable/ic_ifly_power"
+        android:shortcutShortLabel="切换"
+        android:shortcutLongLabel="切换连接">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.nekohasekai.sagernet"
+            android:targetClass="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:data="energy://shortcut/toggle" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="enable"
+        android:enabled="true"
+        android:icon="@drawable/ic_ifly_power"
+        android:shortcutShortLabel="启用"
+        android:shortcutLongLabel="启用连接">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.nekohasekai.sagernet"
+            android:targetClass="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:data="energy://shortcut/enable" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="disable"
+        android:enabled="true"
+        android:icon="@drawable/ic_ifly_power"
+        android:shortcutShortLabel="禁用"
+        android:shortcutLongLabel="禁用连接">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.nekohasekai.sagernet"
+            android:targetClass="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:data="energy://shortcut/disable" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@drawable/ic_ifly_grid"
+        android:shortcutShortLabel="扫码"
+        android:shortcutLongLabel="扫描二维码">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.nekohasekai.sagernet"
+            android:targetClass="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:data="energy://shortcut/scan" />
+    </shortcut>
+</shortcuts>

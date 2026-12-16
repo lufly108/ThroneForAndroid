@@ -147,8 +147,8 @@ import pathlib as _pl
 _nb = _pl.Path('nb4a.properties')
 if _nb.exists():
     _t = _nb.read_text()
-    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.22', _t)
-    _t = re.sub(r'VERSION_CODE=.*', 'VERSION_CODE=122', _t)
+    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.23', _t)
+    _t = re.sub(r'VERSION_CODE=.*', 'VERSION_CODE=123', _t)
     _nb.write_text(_t)
 s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)
 s = re.sub(r'(<string name="app_name_long"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)
@@ -175,6 +175,8 @@ mkdir -p "app/src/main/res/anim"
 cp "$HERE"/lite/anim/ifly_*.xml "app/src/main/res/anim/"
 mkdir -p "app/src/main/res/interpolator"
 cp "$HERE"/lite/interpolator/ifly_*.xml "app/src/main/res/interpolator/"
+mkdir -p "app/src/main/res/xml"
+cp "$HERE"/lite/xml/ifly_*.xml "app/src/main/res/xml/"
 python3 "$HERE/lite/patch-lite.py"
 echo "[patch] 极简 SSTP 直连页已接入"
 

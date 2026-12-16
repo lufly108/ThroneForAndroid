@@ -866,8 +866,7 @@ class SstpLiteActivity : ThemedActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            setPadding(IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 44),
-                IflyUi.dp(this@SstpLiteActivity, 16), IflyUi.dp(this@SstpLiteActivity, 8))
+            IflyUi.applyTopInset(this)
         }
         content.addView(TextView(this).apply {
             text = "Energy"; textSize = 26f; setTextColor(IflyUi.TEXT)
