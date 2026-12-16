@@ -1420,7 +1420,7 @@ class IflyConfigActivity : ThemedActivity() {
                     IflyUi.setTextIfChanged(btn, "测速中 ${st.done}/${st.total}")
                 } else {
                     btn.isEnabled = true
-                    IflyUi.setTextIfChanged(btn, "全部测速")
+                    IflyUi.setTextIfChanged(btn, "测速")
                 }
             }
             if (wasTesting && !st.running && st.total > 0 && !IflyTest.copying &&
@@ -1495,12 +1495,12 @@ class IflyConfigActivity : ThemedActivity() {
         content.addView(trafficBox)
         renderTraffic()
 
-        // 操作栏：全部测速 / 速度测试 / 连接最快 / 删除不可用（测完自动排序，无手动排序按钮）
+        // 操作栏：测速 / 速度测试 / 连接最快 / 删除不可用（测完自动排序，无手动排序按钮）
         val actRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, IflyUi.dp(this@IflyConfigActivity, 10))
         }
-        fun actBtn(label: String, action: () -> Unit) {
+        fun actBtn(label: String, row: LinearLayout = actRow, action: () -> Unit) {
             val idx = actBtns.size
             val btn = IflyUi.pillButton(this, label, idx == actSelected).apply {
                 textSize = 13f
@@ -1511,9 +1511,9 @@ class IflyConfigActivity : ThemedActivity() {
                 setOnClickListener { actSelected = idx; paintActBtns(); action() }
             }
             actBtns.add(btn)
-            actRow.addView(btn)
+            row.addView(btn)
         }
-        actBtn("全部测速") {
+        actBtn("测速") {
             val st = try { io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value } catch (_: Throwable) { null }
             if (st?.running == true) {
                 Toast.makeText(this, "测速中 ${st.done}/${st.total}，等它测完", Toast.LENGTH_SHORT).show()
@@ -1527,8 +1527,15 @@ class IflyConfigActivity : ThemedActivity() {
         }
         actBtn("速度测试") { showSpeedTest() }
         actBtn("连接最快") { connectFastest() }
-        actBtn("删除不可用") { deleteUnavailable() }
         content.addView(actRow)
+        // 第二行：删除重复 / 删除不可用
+        val actRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, IflyUi.dp(this@IflyConfigActivity, 10))
+        }
+        actBtn("删除重复", actRow2) { deleteDuplicates() }
+        actBtn("删除不可用", actRow2) { deleteUnavailable() }
+        content.addView(actRow2)
         paintActBtns()
 
         // 节点列表（卡内滚动）
@@ -1901,10 +1908,37 @@ class IflyConfigActivity : ThemedActivity() {
         handler.post(poll)
     }
 
+    /** 删除重复项（2.1.23）：同类型+同 IP:端口去重，保留延迟最低、其次最新。 */
+    private fun deleteDuplicates() {
+        val groups = members()
+            .filter { it.displayAddress().isNotBlank() }
+            .groupBy { it.type.lowercase().trim() + "|" + it.displayAddress().lowercase().trim() }
+        val dupIds = mutableListOf<Long>()
+        var dupGroups = 0
+        for (group in groups.values) {
+            if (group.size <= 1) continue
+            dupGroups++
+            val valid = group.filter { it.latency > 0 }
+            val keep = if (valid.isNotEmpty()) {
+                val minLatency = valid.minOf { it.latency }
+                valid.filter { it.latency == minLatency }.maxByOrNull { it.id }!!
+            } else group.maxByOrNull { it.id }!!
+            group.filter { it.id != keep.id }.forEach { dupIds.add(it.id) }
+        }
+        if (dupIds.isEmpty()) {
+            Toast.makeText(this, "没有重复节点", Toast.LENGTH_SHORT).show(); return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("删除重复")
+            .setMessage("$dupGroups 组重复，删除 ${dupIds.size} 个？每组保留延迟最低/最新一个。")
+            .setPositiveButton("删除") { _, _ -> deleteNodes(dupIds) }
+            .setNegativeButton("取消", null).show()
+    }
+
     private fun deleteUnavailable() {
         val bad = members().filter { it.latency < 0 }
         if (bad.isEmpty()) {
-            Toast.makeText(this, "没有不可用节点（先全部测速）", Toast.LENGTH_SHORT).show(); return
+            Toast.makeText(this, "没有不可用节点（先测速）", Toast.LENGTH_SHORT).show(); return
         }
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("删除不可用")
@@ -1933,7 +1967,7 @@ class IflyConfigActivity : ThemedActivity() {
     private fun connectFastest() {
         val best = members().filter { it.latency > 0 }.minByOrNull { it.latency }
         if (best == null) {
-            Toast.makeText(this, "没有测速结果，先全部测速", Toast.LENGTH_SHORT).show(); return
+            Toast.makeText(this, "没有测速结果，先测速", Toast.LENGTH_SHORT).show(); return
         }
         try {
             val st = io.nekohasekai.sagernet.database.DataStore.serviceState

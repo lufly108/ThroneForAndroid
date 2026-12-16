@@ -177,6 +177,7 @@ mkdir -p "app/src/main/res/interpolator"
 cp "$HERE"/lite/interpolator/ifly_*.xml "app/src/main/res/interpolator/"
 mkdir -p "app/src/main/res/xml"
 cp "$HERE"/lite/xml/ifly_*.xml "app/src/main/res/xml/"
+cp "$HERE"/lite/values/ifly_*.xml "app/src/main/res/values/"
 python3 "$HERE/lite/patch-lite.py"
 echo "[patch] 极简 SSTP 直连页已接入"
 

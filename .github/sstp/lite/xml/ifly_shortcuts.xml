@@ -5,8 +5,8 @@
         android:shortcutId="toggle"
         android:enabled="true"
         android:icon="@drawable/ic_ifly_power"
-        android:shortcutShortLabel="切换"
-        android:shortcutLongLabel="切换连接">
+        android:shortcutShortLabel="@string/ifly_shortcut_toggle"
+        android:shortcutLongLabel="@string/ifly_shortcut_toggle_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="io.nekohasekai.sagernet"
@@ -17,8 +17,8 @@
         android:shortcutId="enable"
         android:enabled="true"
         android:icon="@drawable/ic_ifly_power"
-        android:shortcutShortLabel="启用"
-        android:shortcutLongLabel="启用连接">
+        android:shortcutShortLabel="@string/ifly_shortcut_enable"
+        android:shortcutLongLabel="@string/ifly_shortcut_enable_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="io.nekohasekai.sagernet"
@@ -29,8 +29,8 @@
         android:shortcutId="disable"
         android:enabled="true"
         android:icon="@drawable/ic_ifly_power"
-        android:shortcutShortLabel="禁用"
-        android:shortcutLongLabel="禁用连接">
+        android:shortcutShortLabel="@string/ifly_shortcut_disable"
+        android:shortcutLongLabel="@string/ifly_shortcut_disable_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="io.nekohasekai.sagernet"
@@ -41,8 +41,8 @@
         android:shortcutId="scan"
         android:enabled="true"
         android:icon="@drawable/ic_ifly_grid"
-        android:shortcutShortLabel="扫码"
-        android:shortcutLongLabel="扫描二维码">
+        android:shortcutShortLabel="@string/ifly_shortcut_scan"
+        android:shortcutLongLabel="@string/ifly_shortcut_scan_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="io.nekohasekai.sagernet"

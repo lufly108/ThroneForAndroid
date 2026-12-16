@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ifly_shortcut_toggle">切换</string>
+    <string name="ifly_shortcut_toggle_long">切换连接</string>
+    <string name="ifly_shortcut_enable">启用</string>
+    <string name="ifly_shortcut_enable_long">启用连接</string>
+    <string name="ifly_shortcut_disable">禁用</string>
+    <string name="ifly_shortcut_disable_long">禁用连接</string>
+    <string name="ifly_shortcut_scan">扫码</string>
+    <string name="ifly_shortcut_scan_long">扫描二维码</string>
+</resources>
