@@ -32,14 +32,15 @@ import org.json.JSONObject
 object IflyUi {
     // 六套主题：海盐蓝(默认)/奶油橙/薄荷绿/葡萄紫/樱花粉/深空黑
     data class Theme(val name: String, val bg: String, val card: String, val accent: String,
-                     val text: String, val muted: String, val chip: String, val light: String)
+                     val text: String, val muted: String, val chip: String, val light: String,
+                     val gradA: String, val gradB: String)
     val THEMES = listOf(
-        Theme("海盐蓝", "#F2F3F5", "#FFFFFF", "#1677FF", "#1A1D21", "#8A8F98", "#EEF0F3", "#E3EEFF"),
-        Theme("奶油橙", "#FFF7ED", "#FFFFFF", "#F97316", "#431407", "#A16207", "#FFEDD5", "#FFEDD5"),
-        Theme("薄荷绿", "#ECFDF5", "#FFFFFF", "#10B981", "#022C22", "#5F7A6E", "#D1FAE5", "#D1FAE5"),
-        Theme("葡萄紫", "#F5F3FF", "#FFFFFF", "#8B5CF6", "#2E1065", "#7C6FA0", "#EDE9FE", "#EDE9FE"),
-        Theme("樱花粉", "#FFF1F2", "#FFFFFF", "#EC4899", "#500724", "#A06B7E", "#FCE7F3", "#FCE7F3"),
-        Theme("深空黑", "#0F172A", "#1E293B", "#38BDF8", "#F1F5F9", "#94A3B8", "#334155", "#1E3A5F"),
+        Theme("海盐蓝", "#EFF6FF", "#FFFFFF", "#1677FF", "#1A1D21", "#7C8DA6", "#E8EEF6", "#DBEAFE", "#38BDF8", "#1677FF"),
+        Theme("奶油橙", "#FFF7ED", "#FFFFFF", "#F97316", "#431407", "#B07A4A", "#FFEDD5", "#FFEDD5", "#FDBA74", "#F97316"),
+        Theme("薄荷绿", "#ECFDF5", "#FFFFFF", "#10B981", "#022C22", "#5F7A6E", "#D1FAE5", "#D1FAE5", "#6EE7B7", "#059669"),
+        Theme("葡萄紫", "#F5F3FF", "#FFFFFF", "#8B5CF6", "#2E1065", "#7C6FA0", "#EDE9FE", "#EDE9FE", "#C4B5FD", "#7C3AED"),
+        Theme("樱花粉", "#FFF5F7", "#FFFFFF", "#EC4899", "#500724", "#A06B7E", "#FCE7F3", "#FCE7F3", "#F9A8D4", "#EC4899"),
+        Theme("深空黑", "#0B1120", "#1E293B", "#38BDF8", "#F1F5F9", "#94A3B8", "#334155", "#1E3A5F", "#38BDF8", "#6366F1"),
     )
     var BG = Color.parseColor(THEMES[0].bg)
     var CARD = Color.parseColor(THEMES[0].card)
@@ -48,6 +49,8 @@ object IflyUi {
     var MUTED = Color.parseColor(THEMES[0].muted)
     var CHIP = Color.parseColor(THEMES[0].chip)
     var LIGHT = Color.parseColor(THEMES[0].light)
+    var GRAD_A = Color.parseColor(THEMES[0].gradA)
+    var GRAD_B = Color.parseColor(THEMES[0].gradB)
 
     fun load(ctx: Context) {
         val i = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
@@ -57,6 +60,7 @@ object IflyUi {
         BLUE = Color.parseColor(t.accent); TEXT = Color.parseColor(t.text)
         MUTED = Color.parseColor(t.muted); CHIP = Color.parseColor(t.chip)
         LIGHT = Color.parseColor(t.light)
+        GRAD_A = Color.parseColor(t.gradA); GRAD_B = Color.parseColor(t.gradB)
     }
 
     fun saveTheme(ctx: Context, index: Int) {
@@ -84,9 +88,18 @@ object IflyUi {
         cornerRadius = dp(ctx, radiusDp).toFloat()
     }
 
+    fun gradient(radiusDp: Int, ctx: Context) = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR, intArrayOf(GRAD_A, GRAD_B)).apply {
+        cornerRadius = dp(ctx, radiusDp).toFloat()
+    }
+
+    fun pageBackground() = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(BG, LIGHT, BG))
+
     fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(CARD, 28, ctx)
+        background = rounded(CARD, 26, ctx).apply { setStroke(dp(ctx, 1), CHIP) }
+        elevation = dp(ctx, 2).toFloat()
         setPadding(dp(ctx, 18), dp(ctx, 16), dp(ctx, 18), dp(ctx, 16))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -131,11 +144,12 @@ object IflyUi {
     /** B 电源环连接按钮（矢量，尺寸适中）。 */
     fun bigRoundButton(ctx: Context) = ImageButton(ctx).apply {
         setImageResource(R.drawable.ic_ifly_power)
-        setColorFilter(BLUE)
-        background = rounded(LIGHT, 999, ctx)
-        setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), dp(ctx, 14))
+        setColorFilter(Color.WHITE)
+        background = gradient(999, ctx)
+        elevation = dp(ctx, 6).toFloat()
+        setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 16))
         scaleType = ImageView.ScaleType.FIT_CENTER
-        layoutParams = LinearLayout.LayoutParams(dp(ctx, 68), dp(ctx, 68))
+        layoutParams = LinearLayout.LayoutParams(dp(ctx, 72), dp(ctx, 72))
         stateListAnimator = null
         isLongClickable = false
         setOnLongClickListener { true }
@@ -146,63 +160,104 @@ object IflyUi {
         this.text = text
         textSize = 14f
         setTextColor(if (primary) Color.WHITE else TEXT)
-        background = rounded(if (primary) BLUE else CHIP, 999, ctx)
+        background = if (primary) gradient(999, ctx) else rounded(CHIP, 999, ctx)
         stateListAnimator = null
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { marginEnd = dp(ctx, 8) }
     }
 
-    /** 悬浮底部导航：仪表盘 / 代理(SSTP直连) / 配置 / 工具。selected: 0..3，矢量线条图标。 */
-    fun bottomNav(activity: Activity, selected: Int): LinearLayout {
+    // 底栏指示器跨页滑动：goPage 记下出发页，目标页底栏创建/恢复时把胶囊滑过去
+    var navFrom = -1
+    private var navIndicator: View? = null
+    private var navSelected = 0
+
+    private fun slideIndicator(indicator: View, parent: View, selected: Int, animate: Boolean) {
+        indicator.post {
+            val w = parent.width
+            if (w <= 0) return@post
+            val pad = dp(parent.context, 6)
+            val itemW = (w - pad * 2) / 4
+            indicator.layoutParams = FrameLayout.LayoutParams(itemW, parent.height - pad * 2)
+                .apply { topMargin = pad }
+            val target = (pad + itemW * selected).toFloat()
+            if (animate && navFrom in 0..3 && navFrom != selected) {
+                indicator.translationX = (pad + itemW * navFrom).toFloat()
+                indicator.animate().translationX(target).setDuration(340)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+            } else {
+                indicator.translationX = target
+            }
+            navFrom = selected
+        }
+    }
+
+    /** 页面恢复时（CLEAR_TOP 复用旧页）补播指示器滑动。 */
+    fun replayNav() {
+        val ind = navIndicator ?: return
+        if (!ind.isAttachedToWindow) { navFrom = navSelected; return }
+        val parent = ind.parent as? View ?: return
+        if (navFrom in 0..3 && navFrom != navSelected) slideIndicator(ind, parent, navSelected, true)
+    }
+
+    /** 浮动胶囊底栏：仪表盘 / 链式 / 配置 / 工具，选中胶囊横向滑动。 */
+    fun bottomNav(activity: Activity, selected: Int, selfFinish: Boolean = false): FrameLayout {
         val labels = listOf("仪表盘", "链式", "配置", "工具")
         val icons = listOf(
             R.drawable.ic_ifly_grid, R.drawable.ic_ifly_global,
             R.drawable.ic_ifly_doc, R.drawable.ic_ifly_briefcase
         )
-        val nav = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = rounded(CARD, 999, activity)
-            setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6))
+        val frame = FrameLayout(activity).apply {
+            background = rounded(CARD, 999, activity).apply { setStroke(dp(activity, 1), CHIP) }
+            elevation = dp(activity, 8).toFloat()
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 68)
             ).apply {
-                leftMargin = dp(activity, 16); rightMargin = dp(activity, 16)
-                bottomMargin = dp(activity, 12); topMargin = dp(activity, 4)
+                leftMargin = dp(activity, 18); rightMargin = dp(activity, 18)
+                bottomMargin = dp(activity, 14); topMargin = dp(activity, 6)
             }
         }
+        val indicator = View(activity).apply { background = gradient(999, activity) }
+        frame.addView(indicator)
+        val nav = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(activity, 6), dp(activity, 6), dp(activity, 6), dp(activity, 6))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
         labels.forEachIndexed { i, label ->
-            val color = if (i == selected) BLUE else MUTED
+            val color = if (i == selected) Color.WHITE else MUTED
             val item = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(0, dp(activity, 6), 0, dp(activity, 6))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                if (i == selected) {
-                    background = rounded(LIGHT, 999, activity)
-                }
-                setOnClickListener { goPage(activity, selected, i) }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                setOnClickListener { if (i == selected && selfFinish) activity.finish() else goPage(activity, selected, i) }
             }
             item.addView(ImageView(activity).apply {
                 setImageResource(icons[i])
                 setColorFilter(color)
-                layoutParams = LinearLayout.LayoutParams(dp(activity, 24), dp(activity, 24))
+                layoutParams = LinearLayout.LayoutParams(dp(activity, 23), dp(activity, 23))
             })
             item.addView(TextView(activity).apply {
                 text = label
                 gravity = Gravity.CENTER
-                textSize = 12f
+                textSize = 11.5f
                 setTextColor(color)
                 if (i == selected) typeface = Typeface.DEFAULT_BOLD
             })
             nav.addView(item)
         }
-        return nav
+        frame.addView(nav)
+        navIndicator = indicator
+        navSelected = selected
+        slideIndicator(indicator, frame, selected, true)
+        return frame
     }
 
-    /** 底栏/滑动换页：横向滑动动画，不跳动翻页；CLEAR_TOP 复用已有页不堆栈。 */
+    /** 底栏/滑动换页：横向滑动动画，CLEAR_TOP 复用已有页不堆栈。 */
     fun goPage(activity: Activity, from: Int, to: Int) {
         if (to == from || to !in 0..3) return
+        navFrom = from
         val cls = when (to) {
             0 -> IflyHomeActivity::class.java
             1 -> SstpLiteActivity::class.java
@@ -218,21 +273,77 @@ object IflyUi {
             R.anim.ifly_slide_in_left, R.anim.ifly_slide_out_right)
     }
 
-    /** 横向滑动手势换页（阈值大，不影响纵向列表滚动）。 */
+    /**
+     * 跟手横向滑动换页：横向明显占优才接管（纵向列表照常滚动），
+     * 页面随手指位移，松手过阈值换页、否则弹回。横向滚动条区域内不接管。
+     */
     class SwipeNav(private val activity: Activity, private val index: Int) {
         private var downX = 0f
         private var downY = 0f
+        private var engaged = false
+        private var blocked = false
+
+        private fun root(): View? =
+            (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
+
+        private fun inHorizontalScroller(view: View, x: Int, y: Int): Boolean {
+            if (view is android.widget.HorizontalScrollView) {
+                val loc = IntArray(2); view.getLocationOnScreen(loc)
+                if (x in loc[0] until loc[0] + view.width &&
+                    y in loc[1] until loc[1] + view.height) return true
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    if (inHorizontalScroller(view.getChildAt(i), x, y)) return true
+                }
+            }
+            return false
+        }
+
         fun onTouch(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y }
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x; downY = ev.y; engaged = false
+                    val r = root()
+                    blocked = r != null && inHorizontalScroller(
+                        r, ev.rawX.toInt(), ev.rawY.toInt())
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (blocked) return false
                     val dx = ev.x - downX
                     val dy = ev.y - downY
-                    val threshold = dp(activity, 110)
-                    if (kotlin.math.abs(dx) > threshold && kotlin.math.abs(dy) < dp(activity, 70)) {
-                        goPage(activity, index, if (dx < 0) index + 1 else index - 1)
-                        return true
+                    if (!engaged) {
+                        val target = index + if (dx < 0) 1 else -1
+                        if (kotlin.math.abs(dx) > dp(activity, 28) &&
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f &&
+                            target in 0..3) {
+                            engaged = true
+                            val cancel = MotionEvent.obtain(ev)
+                            cancel.action = MotionEvent.ACTION_CANCEL
+                            root()?.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                        } else return false
                     }
+                    val r = root() ?: return true
+                    val maxShift = r.width * 0.55f
+                    r.translationX = (dx * 0.6f).coerceIn(-maxShift, maxShift)
+                    r.alpha = 1f - kotlin.math.abs(dx) / r.width.coerceAtLeast(1) * 0.18f
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!engaged) return false
+                    engaged = false
+                    val dx = ev.x - downX
+                    val r = root()
+                    if (ev.actionMasked == MotionEvent.ACTION_UP &&
+                        kotlin.math.abs(dx) > dp(activity, 72)) {
+                        r?.translationX = 0f; r?.alpha = 1f
+                        goPage(activity, index, index + if (dx < 0) 1 else -1)
+                    } else {
+                        r?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(240)
+                            ?.setInterpolator(android.view.animation.DecelerateInterpolator())?.start()
+                    }
+                    return true
                 }
             }
             return false
@@ -257,12 +368,12 @@ object IflyUi {
     fun powerWithRing(ctx: Context, btn: ImageButton): FrameLayout {
         val ring = IflyRingView(ctx)
         val frame = FrameLayout(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 84), dp(ctx, 84))
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 92), dp(ctx, 92))
             tag = ring
         }
         ring.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        btn.layoutParams = FrameLayout.LayoutParams(dp(ctx, 68), dp(ctx, 68)).apply {
+        btn.layoutParams = FrameLayout.LayoutParams(dp(ctx, 72), dp(ctx, 72)).apply {
             gravity = Gravity.CENTER
         }
         frame.addView(ring)
@@ -300,6 +411,14 @@ class IflyHomeActivity : ThemedActivity() {
     private lateinit var landingPill: Button
     private lateinit var singlePill: Button
     private val modeSegBtns = mutableListOf<TextView>()
+    private val outboundBtns = mutableListOf<LinearLayout>()
+    private lateinit var outboundDesc: TextView
+    private lateinit var modeChip: TextView
+    private lateinit var latencyChip: TextView
+    private lateinit var upSpark: IflySparkView
+    private lateinit var downSpark: IflySparkView
+    private val upHistory = ArrayDeque<Float>()
+    private val downHistory = ArrayDeque<Float>()
     private var wasConnected = false
     private var lastExitTry = 0L
     private val swipe by lazy { IflyUi.SwipeNav(this, 0) }
@@ -329,7 +448,7 @@ class IflyHomeActivity : ThemedActivity() {
         connector = SstpLiteConnector(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(IflyUi.BG)
+            background = IflyUi.pageBackground()
         }
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -343,10 +462,12 @@ class IflyHomeActivity : ThemedActivity() {
         }
         content.addView(TextView(this).apply {
             text = "仪表盘"
-            textSize = 28f
+            textSize = 30f
             setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, IflyUi.dp(this@IflyHomeActivity, 14))
+        })
+        content.addView(IflyUi.muted(this, "Energy", 14f).apply {
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 2), 0, IflyUi.dp(this@IflyHomeActivity, 14))
         })
 
         // 模式切换：链式 / 单节点（电源按当前模式启动）
@@ -359,7 +480,7 @@ class IflyHomeActivity : ThemedActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = IflyUi.dp(this@IflyHomeActivity, 14) }
         }
-        listOf("链式", "单节点").forEachIndexed { i, label ->
+        listOf("链式·SSTP", "Energy").forEachIndexed { i, label ->
             val btn = TextView(this).apply {
                 text = label
                 textSize = 15f
@@ -415,14 +536,16 @@ class IflyHomeActivity : ThemedActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 8), 0, 0)
         }
-        chipRow.addView(IflyUi.chip(this, "住宅"))
-        chipRow.addView(IflyUi.chip(this, "质量 优").apply {
-            setTextColor(Color.parseColor("#166534"))
-            background = IflyUi.rounded(Color.parseColor("#86EFAC"), 999, this@IflyHomeActivity)
+        modeChip = IflyUi.chip(this, "链式·SSTP").apply {
+            setTextColor(IflyUi.BLUE); typeface = Typeface.DEFAULT_BOLD
+        }
+        chipRow.addView(modeChip)
+        latencyChip = IflyUi.chip(this, "未测速").apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = IflyUi.dp(this@IflyHomeActivity, 8) }
-        })
+        }
+        chipRow.addView(latencyChip)
         leftCol.addView(chipRow)
         countryBadge = TextView(this).apply {
             text = "--"
@@ -430,7 +553,7 @@ class IflyHomeActivity : ThemedActivity() {
             gravity = Gravity.CENTER
             setTextColor(IflyUi.MUTED)
             typeface = Typeface.DEFAULT_BOLD
-            background = IflyUi.rounded(IflyUi.CHIP, 16, this@IflyHomeActivity)
+            background = IflyUi.rounded(IflyUi.LIGHT, 18, this@IflyHomeActivity)
             layoutParams = LinearLayout.LayoutParams(
                 IflyUi.dp(this@IflyHomeActivity, 52), IflyUi.dp(this@IflyHomeActivity, 52)
             ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 12) }
@@ -496,10 +619,10 @@ class IflyHomeActivity : ThemedActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
         }
-        fun speedBox(label: String): Triple<LinearLayout, TextView, TextView> {
+        fun speedBox(label: String, isUp: Boolean): Triple<LinearLayout, TextView, TextView> {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = IflyUi.rounded(IflyUi.CHIP, 18, this@IflyHomeActivity)
+                background = IflyUi.rounded(IflyUi.LIGHT, 20, this@IflyHomeActivity)
                 setPadding(IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14),
                     IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -532,14 +655,64 @@ class IflyHomeActivity : ThemedActivity() {
                 )
             }
             box.addView(total)
+            val spark = IflySparkView(this@IflyHomeActivity).apply {
+                lineColor = IflyUi.BLUE
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 34)
+                ).apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 8) }
+            }
+            if (isUp) upSpark = spark else downSpark = spark
+            box.addView(spark)
             return Triple(box, rate, total)
         }
-        val (upBox, upRate, upTot) = speedBox("↑ 上传")
-        val (downBox, downRate, downTot) = speedBox("↓ 下载")
+        val (upBox, upRate, upTot) = speedBox("↑ 上传", true)
+        val (downBox, downRate, downTot) = speedBox("↓ 下载", false)
         upView = upRate; downView = downRate; upTotal = upTot; downTotal = downTot
         speedRow.addView(upBox); speedRow.addView(downBox)
         speedCard.addView(speedRow)
         content.addView(speedCard)
+
+        // 出站模式卡：规则/全局/直连，接真路由（RouteManager 当前路由档案）
+        IflyOutbound.ensure(this)
+        val outboundCard = IflyUi.card(this)
+        outboundCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_global, "出站模式"))
+        val outboundRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = IflyUi.rounded(IflyUi.CHIP, 999, this@IflyHomeActivity)
+            setPadding(IflyUi.dp(this@IflyHomeActivity, 4), IflyUi.dp(this@IflyHomeActivity, 4),
+                IflyUi.dp(this@IflyHomeActivity, 4), IflyUi.dp(this@IflyHomeActivity, 4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 12) }
+        }
+        val outboundIcons = listOf(R.drawable.ic_ifly_rule, R.drawable.ic_ifly_global, R.drawable.ic_ifly_direct)
+        IflyOutbound.LABELS.forEachIndexed { i, label ->
+            val btn = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, IflyUi.dp(this@IflyHomeActivity, 10), 0, IflyUi.dp(this@IflyHomeActivity, 10))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { switchOutbound(i) }
+            }
+            btn.addView(ImageView(this).apply {
+                setImageResource(outboundIcons[i])
+                layoutParams = LinearLayout.LayoutParams(
+                    IflyUi.dp(this@IflyHomeActivity, 18), IflyUi.dp(this@IflyHomeActivity, 18)
+                ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 6) }
+            })
+            btn.addView(TextView(this).apply {
+                text = label; textSize = 15f; includeFontPadding = false
+            })
+            outboundBtns.add(btn)
+            outboundRow.addView(btn)
+        }
+        outboundCard.addView(outboundRow)
+        outboundDesc = IflyUi.muted(this, "", 13f).apply {
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 10), 0, 0)
+        }
+        outboundCard.addView(outboundDesc)
+        content.addView(outboundCard)
+        paintOutbound()
 
         // 主题卡（六套配色可切换，持久化）
         val themeCard = IflyUi.card(this)
@@ -565,6 +738,8 @@ class IflyHomeActivity : ThemedActivity() {
                 )
                 if (i == IflyUi.themeIndex(this@IflyHomeActivity)) {
                     elevation = IflyUi.dp(this@IflyHomeActivity, 4).toFloat()
+                    (background as? GradientDrawable)?.setStroke(
+                        IflyUi.dp(this@IflyHomeActivity, 3), IflyUi.TEXT)
                 }
             })
             col.addView(TextView(this).apply {
@@ -598,11 +773,48 @@ class IflyHomeActivity : ThemedActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { moveTaskToBack(true) }
 
+    private fun paintOutbound() {
+        val mode = IflyOutbound.currentMode()
+        outboundBtns.forEachIndexed { i, btn ->
+            val sel = i == mode
+            btn.background = if (sel) IflyUi.gradient(999, this) else null
+            val icon = btn.getChildAt(0) as? ImageView
+            val label = btn.getChildAt(1) as? TextView
+            icon?.setColorFilter(if (sel) Color.WHITE else IflyUi.MUTED)
+            label?.setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
+            label?.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        if (::outboundDesc.isInitialized) {
+            val state = io.nekohasekai.sagernet.database.DataStore.serviceState
+            outboundDesc.text = when {
+                mode < 0 -> "当前为自定义路由档案（工具页「路由」里选的），点上方切换为 Energy 模式"
+                state.connected || state.started ->
+                    IflyOutbound.DESCS[mode] + " · 已生效，切换将自动重连"
+                else -> IflyOutbound.DESCS[mode] + " · 连接后生效"
+            }
+        }
+    }
+
+    private fun switchOutbound(mode: Int) {
+        if (mode == IflyOutbound.currentMode()) {
+            Toast.makeText(this, "已是${IflyOutbound.LABELS[mode]}模式", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val running = io.nekohasekai.sagernet.database.DataStore.serviceState.started
+        val ok = IflyOutbound.setMode(this, mode)
+        paintOutbound()
+        Toast.makeText(this, when {
+            !ok -> "切换失败，稍后再试"
+            running -> "已切换到${IflyOutbound.LABELS[mode]}模式，正在重连生效"
+            else -> "已切换到${IflyOutbound.LABELS[mode]}模式，连接后生效"
+        }, Toast.LENGTH_LONG).show()
+    }
+
     private fun paintModeSeg() {
         val mode = IflyChain.connMode(this)
         modeSegBtns.forEachIndexed { i, btn ->
             val sel = i == mode
-            btn.background = if (sel) IflyUi.rounded(IflyUi.BLUE, 999, this) else null
+            btn.background = if (sel) IflyUi.gradient(999, this) else null
             btn.setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
             btn.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
@@ -615,7 +827,9 @@ class IflyHomeActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        IflyUi.replayNav()
         paintModeSeg()
+        if (outboundBtns.isNotEmpty()) paintOutbound()
         try { svcConn.connect(this, svcCallback) } catch (_: Throwable) {}
         handler.post(ticker)
     }
@@ -652,6 +866,7 @@ class IflyHomeActivity : ThemedActivity() {
     }
 
     private fun toggle() {
+        IflyOutbound.ensure(this)
         // 点击立即反馈，再执行；异常也提示，绝不没反应
         statusChip.text = "处理中…"
         IflyUi.setRingActive(powerFrame, true)
@@ -718,13 +933,20 @@ class IflyHomeActivity : ThemedActivity() {
         IflyUi.setTextIfChanged(frontPill, "前置: " + (front?.displayName() ?: "未选择") + latText(front))
         IflyUi.setTextIfChanged(landingPill, "落地: " + (landing?.displayName() ?: "未选择") + latText(landing))
         IflyUi.setTextIfChanged(singlePill, "节点: " + (single?.displayName() ?: "未选择") + latText(single))
+        IflyUi.setTextIfChanged(modeChip, if (mode == 1) "Energy" else "链式·SSTP")
+        IflyUi.setTextIfChanged(latencyChip, when {
+            shown == null -> "未选择"
+            shown.latency > 0 -> "${shown.latency} ms"
+            shown.latency < 0 -> "超时"
+            else -> "未测速"
+        })
         IflyUi.setTextIfChanged(configSummary,
             "订阅节点 ${IflyChain.fronts().size} 个 · SSTP 落地 ${IflyChain.landings().size} 个 · 点此管理")
         val state = io.nekohasekai.sagernet.database.DataStore.serviceState
         val running = SstpLiteState.running
         IflyUi.setTextIfChanged(statusChip, when {
-            state.connected -> if (mode == 1) "单节点已连接" else "链式已连接"
-            state.started -> if (mode == 1) "单节点连接中…" else "链式连接中…"
+            state.connected -> if (mode == 1) "Energy 已连接" else "链式已连接"
+            state.started -> if (mode == 1) "Energy 连接中…" else "链式连接中…"
             running -> SstpLiteState.status
             else -> "未运行"
         })
@@ -734,7 +956,11 @@ class IflyHomeActivity : ThemedActivity() {
         IflyUi.setRingActive(powerFrame, state.connected || state.started || running)
         // 网络速度：主服务流量统计（代理+直连），直连页运行时用 lite 统计
         val sp = speed
+        var upRateNow = 0L
+        var downRateNow = 0L
         if (sp != null && (state.started || state.connected)) {
+            upRateNow = sp.txRateProxy + sp.txRateDirect
+            downRateNow = sp.rxRateProxy + sp.rxRateDirect
             IflyUi.setTextIfChanged(upView, IflyUi.formatBytes(sp.txRateProxy + sp.txRateDirect) + "/s")
             IflyUi.setTextIfChanged(downView, IflyUi.formatBytes(sp.rxRateProxy + sp.rxRateDirect) + "/s")
             IflyUi.setTextIfChanged(upTotal, "累计 " + IflyUi.formatBytes(sp.txTotal))
@@ -746,6 +972,8 @@ class IflyHomeActivity : ThemedActivity() {
                 val now = System.currentTimeMillis()
                 if (lastTime > 0 && now > lastTime) {
                     val dt = (now - lastTime) / 1000.0
+                    upRateNow = ((up - lastUp) / dt).toLong()
+                    downRateNow = ((down - lastDown) / dt).toLong()
                     IflyUi.setTextIfChanged(upView, IflyUi.formatBytes(((up - lastUp) / dt).toLong()) + "/s")
                     IflyUi.setTextIfChanged(downView, IflyUi.formatBytes(((down - lastDown) / dt).toLong()) + "/s")
                 }
@@ -758,6 +986,12 @@ class IflyHomeActivity : ThemedActivity() {
             IflyUi.setTextIfChanged(upView, "0 B/s"); IflyUi.setTextIfChanged(downView, "0 B/s")
             IflyUi.setTextIfChanged(upTotal, "累计 0 B"); IflyUi.setTextIfChanged(downTotal, "累计 0 B")
         }
+        upHistory.addLast(upRateNow.toFloat())
+        downHistory.addLast(downRateNow.toFloat())
+        while (upHistory.size > 30) upHistory.removeFirst()
+        while (downHistory.size > 30) downHistory.removeFirst()
+        if (::upSpark.isInitialized) upSpark.setData(upHistory.toList())
+        if (::downSpark.isInitialized) downSpark.setData(downHistory.toList())
         val sinceMs = when {
             connectedSince > 0 -> connectedSince
             running -> try { JSONObject(Mobile.sstpLiteStats()).optLong("since") * 1000 } catch (_: Throwable) { 0L }
@@ -832,7 +1066,7 @@ class IflyConfigActivity : ThemedActivity() {
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
+            orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground()
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -986,6 +1220,7 @@ class IflyConfigActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        IflyUi.replayNav()
         try { io.nekohasekai.sagernet.group.SubscriptionQueue.register(subCallback) } catch (_: Throwable) {}
         handler.removeCallbacks(ticker)
         handler.postDelayed(ticker, 1000)
@@ -1257,6 +1492,7 @@ class IflyConfigActivity : ThemedActivity() {
 
 /** 工具页（新界面）：入口卡片，点卡进旧下级页，底栏保留。 */
 class IflyToolsActivity : ThemedActivity() {
+    override fun onResume() { super.onResume(); IflyUi.replayNav() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { IflyUi.goPage(this, 3, 0) }
     private val swipe by lazy { IflyUi.SwipeNav(this, 3) }
@@ -1269,7 +1505,7 @@ class IflyToolsActivity : ThemedActivity() {
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
+            orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground()
         }
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -1294,6 +1530,7 @@ class IflyToolsActivity : ThemedActivity() {
             Triple("sing-box 仪表板", "核心状态", "traffic"),
             Triple("工具", "备份 · 导入导出", "backup"),
             Triple("关于", "版本信息", "about"),
+            Triple("免责声明", "使用须知", "disclaimer"),
         )
         for ((name, sub, nav) in entries) {
             val card = IflyUi.card(this)
@@ -1312,7 +1549,11 @@ class IflyToolsActivity : ThemedActivity() {
                 text = "›"; textSize = 28f; setTextColor(IflyUi.MUTED)
             })
             card.addView(row)
-            card.setOnClickListener { IflyUi.openMain(this, nav) }
+            card.setOnClickListener {
+                if (nav == "disclaimer") {
+                    startActivity(Intent(this, IflyDisclaimerActivity::class.java))
+                } else IflyUi.openMain(this, nav)
+            }
             content.addView(card)
         }
         scroll.addView(content)
@@ -1339,7 +1580,7 @@ class IflyGroupActivity : ThemedActivity() {
         gid = intent.getLongExtra("gid", -1L)
         val group = try { io.nekohasekai.sagernet.database.GroupRepo.get(gid) } catch (_: Throwable) { null }
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
+            orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground()
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1410,7 +1651,7 @@ class IflyGroupActivity : ThemedActivity() {
         card.addView(scroll)
         content.addView(card)
         root.addView(content)
-        root.addView(IflyUi.bottomNav(this, 2))
+        root.addView(IflyUi.bottomNav(this, 2, selfFinish = true))
         setContentView(root)
         renderList()
     }
@@ -1497,8 +1738,16 @@ class IflyRingView(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width / 2f; val cy = height / 2f
-        val radius = minOf(width, height) / 2f - IflyUi.dp(context, 5)
+        val radius = minOf(width, height) / 2f - IflyUi.dp(context, 6)
+        // 外环光晕弧 + 绕圈圆点，连接中转动、未连接静置
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = IflyUi.dp(context, 3).toFloat()
+        paint.strokeCap = Paint.Cap.ROUND
         paint.color = IflyUi.BLUE
+        paint.alpha = if (active) 110 else 45
+        val arcRect = android.graphics.RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawArc(arcRect, angle - 90f, if (active) 240f else 360f, false, paint)
+        paint.style = Paint.Style.FILL
         for (i in 0 until 12) {
             val a = Math.toRadians((angle + i * 30).toDouble())
             val x = cx + (radius * kotlin.math.cos(a)).toFloat()
@@ -1512,3 +1761,223 @@ class IflyRingView(ctx: Context) : View(ctx) {
 
 /** 工具下级页宿主：标准 launchMode，返回回工具页（MainActivity 是 singleTask 会清栈）。 */
 class IflyMainActivity : MainActivity()
+
+/** 真实速度折线（最近 30 秒采样，零就是零，不造假数据）。 */
+class IflySparkView(ctx: Context) : View(ctx) {
+    var lineColor: Int = Color.BLUE
+    private var data: List<Float> = emptyList()
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 3f; strokeCap = Paint.Cap.ROUND
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    fun setData(values: List<Float>) { data = values; invalidate() }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (data.size < 2 || width == 0 || height == 0) return
+        val max = (data.maxOrNull() ?: 0f).coerceAtLeast(1f)
+        val stepX = width.toFloat() / (data.size - 1).coerceAtLeast(1)
+        val path = android.graphics.Path()
+        data.forEachIndexed { i, v ->
+            val x = i * stepX
+            val y = height - 4f - (v / max) * (height - 10f)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        fillPaint.color = lineColor; fillPaint.alpha = 36
+        val fill = android.graphics.Path(path)
+        fill.lineTo(width.toFloat(), height.toFloat()); fill.lineTo(0f, height.toFloat()); fill.close()
+        canvas.drawPath(fill, fillPaint)
+        linePaint.color = lineColor; linePaint.alpha = 255
+        canvas.drawPath(path, linePaint)
+    }
+}
+
+/**
+ * 出站模式（规则/全局/直连）接真路由：三个 Energy 路由档案存 RouteManager，
+ * 切换改 DataStore.currentRouteId（配置生成读它），清分组路由覆盖防盖住全局，
+ * 运行中 reloadService 重连生效。默认规则：国内直连、国外代理。
+ */
+object IflyOutbound {
+    val LABELS = listOf("规则", "全局", "直连")
+    val DESCS = listOf(
+        "规则：国内域名/IP 直连，其余走代理",
+        "全局：全部走代理（局域网直连）",
+        "直连：全部不走代理"
+    )
+    private val NAMES = listOf("Energy·规则", "Energy·全局", "Energy·直连")
+    private var ids = longArrayOf(-1, -1, -1)
+
+    private fun profile(mode: Int) = io.nekohasekai.sagernet.route.RouteProfile().apply {
+        name = NAMES[mode]
+        val proxy = io.nekohasekai.sagernet.route.OutboundIds.PROXY
+        val direct = io.nekohasekai.sagernet.route.OutboundIds.DIRECT
+        fun rule(ruleName: String, outbound: Long,
+                 init: io.nekohasekai.sagernet.route.RouteRule.() -> Unit) =
+            io.nekohasekai.sagernet.route.RouteRule().apply {
+                name = ruleName; outbound_id = outbound; init()
+            }
+        when (mode) {
+            0 -> {
+                default_outbound_id = proxy
+                rules = mutableListOf(
+                    rule("局域网直连", direct) { ip_is_private = true },
+                    rule("国内域名直连", direct) { rule_set = mutableListOf("geosite-cn") },
+                    rule("国内 IP 直连", direct) { rule_set = mutableListOf("geoip-cn") },
+                    rule("cn 域名直连", direct) { domain_suffix = mutableListOf("cn") }
+                )
+            }
+            1 -> {
+                default_outbound_id = proxy
+                rules = mutableListOf(rule("局域网直连", direct) { ip_is_private = true })
+            }
+            else -> {
+                default_outbound_id = direct
+                rules = mutableListOf()
+            }
+        }
+    }
+
+    /** 建齐三个档案；首次默认切到规则模式。返回当前模式（-1=自定义档案）。 */
+    fun ensure(ctx: Context): Int = try {
+        val existing = io.nekohasekai.sagernet.database.RouteManager.usable()
+        for (mode in 0..2) {
+            val found = existing.firstOrNull { it.name == NAMES[mode] }
+            ids[mode] = found?.id ?: io.nekohasekai.sagernet.database.RouteManager.save(profile(mode))
+        }
+        val prefs = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("outbound_init", false)) {
+            applyMode(0)
+            prefs.edit().putBoolean("outbound_init", true).apply()
+        }
+        currentMode()
+    } catch (_: Throwable) { -1 }
+
+    private fun applyMode(mode: Int) {
+        io.nekohasekai.sagernet.database.DataStore.currentRouteId = ids[mode]
+        // 分组自带路由档案会盖住全局 current_route_id，清掉让出站模式说了算
+        try {
+            val dao = io.nekohasekai.sagernet.database.SagerDatabase.groupDao
+            for (g in dao.allGroups()) if (g.routeId != -1L) dao.setRouteId(g.id, -1L)
+        } catch (_: Throwable) {}
+    }
+
+    fun currentMode(): Int {
+        val current = try {
+            io.nekohasekai.sagernet.database.DataStore.currentRouteId
+        } catch (_: Throwable) { -1L }
+        return ids.indexOfFirst { it == current }
+    }
+
+    fun setMode(ctx: Context, mode: Int): Boolean = try {
+        ensure(ctx)
+        if (ids[mode] <= 0) false else {
+            applyMode(mode)
+            if (io.nekohasekai.sagernet.database.DataStore.serviceState.started) {
+                io.nekohasekai.sagernet.SagerNet.reloadService()
+            }
+            true
+        }
+    } catch (_: Throwable) { false }
+}
+
+/**
+ * 工具下级页逐页返回：MainActivity 内部 fragment 切换记历史栈，
+ * 返回先退上一 fragment，栈空才 finish 回工具页。设置子页由其 childFragmentManager 先处理。
+ */
+object IflyNav {
+    private class Desc(val cls: String, val args: Bundle?)
+    private val stacks = java.util.WeakHashMap<Activity, ArrayDeque<Desc>>()
+    private val currents = java.util.WeakHashMap<Activity, Desc>()
+    private val suppress = java.util.WeakHashMap<Activity, Boolean>()
+
+    fun onDisplay(activity: Activity, fragment: ToolbarFragment) {
+        if (activity.intent?.getStringExtra("ifly_from") == null) return
+        var cur = currents[activity]
+        if (cur == null) {
+            val holder = (activity as? MainActivity)?.supportFragmentManager
+                ?.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
+            if (holder != null && holder !== fragment) {
+                cur = Desc(holder.javaClass.name, holder.arguments?.let { Bundle(it) })
+            }
+        }
+        if (cur != null && suppress[activity] != true) {
+            stacks.getOrPut(activity) { ArrayDeque() }.addLast(cur)
+        }
+        suppress.remove(activity)
+        currents[activity] = Desc(fragment.javaClass.name, fragment.arguments?.let { Bundle(it) })
+    }
+
+    fun handleBack(activity: Activity): Boolean {
+        val stack = stacks[activity] ?: return false
+        if (stack.isEmpty()) return false
+        val desc = stack.removeLast()
+        return try {
+            val fragment = Class.forName(desc.cls).getDeclaredConstructor()
+                .newInstance() as ToolbarFragment
+            fragment.arguments = desc.args
+            suppress[activity] = true
+            (activity as MainActivity).displayFragment(fragment)
+            true
+        } catch (_: Throwable) { false }
+    }
+}
+
+/** 免责声明页（工具页入口，返回回工具页）。 */
+class IflyDisclaimerActivity : ThemedActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        IflyUi.load(this)
+        IflyUi.applyStatusBar(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = IflyUi.pageBackground()
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(IflyUi.dp(this@IflyDisclaimerActivity, 16),
+                IflyUi.dp(this@IflyDisclaimerActivity, 44),
+                IflyUi.dp(this@IflyDisclaimerActivity, 16), IflyUi.dp(this@IflyDisclaimerActivity, 8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(this).apply {
+            text = "‹"; textSize = 34f; setTextColor(IflyUi.TEXT)
+            includeFontPadding = false
+            setPadding(0, 0, IflyUi.dp(this@IflyDisclaimerActivity, 14), 0)
+            setOnClickListener { finish() }
+        })
+        head.addView(TextView(this).apply {
+            text = "免责声明"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(IflyUi.TEXT)
+        })
+        content.addView(head)
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val card = IflyUi.card(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = IflyUi.dp(this@IflyDisclaimerActivity, 16) }
+        }
+        card.addView(TextView(this).apply {
+            text = "Energy 仅为本地代理工具，不提供任何节点、订阅或网络接入服务。\n\n" +
+                "节点与订阅由使用者自行导入，其合法性、安全性与稳定性由使用者自行判断并负责。\n\n" +
+                "使用者应遵守所在国家和地区的法律法规，不得用于违法违规用途，因使用产生的后果由使用者自行承担。\n\n" +
+                "本软件按“现状”提供，不保证稳定可用；因使用或无法使用造成的损失，开发者不承担责任。\n\n" +
+                "本软件不收集或上传你的配置、节点和日志，数据仅保存在本地。\n\n" +
+                "本软件以 GPL-3.0 协议开源。"
+            textSize = 16f
+            setLineSpacing(0f, 1.35f)
+            setTextColor(IflyUi.TEXT)
+        })
+        scroll.addView(card)
+        content.addView(scroll)
+        root.addView(content)
+        root.addView(IflyUi.bottomNav(this, 3, selfFinish = true))
+        setContentView(root)
+    }
+}

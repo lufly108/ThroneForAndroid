@@ -504,3 +504,97 @@ def _about216():
     pp.write_text(ss)
     print("[patch] AboutFragment 检查更新已删，EnergyCore")
 _about216()
+
+
+# --- 2.1.17 ---
+# 免责声明页 Activity
+patch(
+    "app/src/main/AndroidManifest.xml",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyMainActivity"
+            android:configChanges="uiMode"
+            android:label="Energy" />
+""",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyDisclaimerActivity"
+            android:configChanges="uiMode"
+            android:label="免责声明" />
+""",
+    "IflyDisclaimerActivity",
+)
+
+# 子页工具栏：汉堡图标（抽屉已锁、点了没用）改返回箭头，点击走逐页返回
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ToolbarFragment.kt",
+    """        toolbar?.setNavigationIcon(R.drawable.ic_navigation_menu)
+        toolbar?.setNavigationContentDescription(R.string.navigation_open_drawer)""",
+    """        // ifly_back_arrow: Energy 无抽屉，工具栏左上角是返回箭头
+        toolbar?.setNavigationIcon(R.drawable.baseline_arrow_back_24)
+        toolbar?.setNavigationContentDescription(R.string.navigation_back)""",
+    "ifly_back_arrow",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ToolbarFragment.kt",
+    """        toolbar?.setNavigationOnClickListener {
+            (activity as? MainActivity)?.binding?.drawerLayout?.openNavigation()
+        }""",
+    """        toolbar?.setNavigationOnClickListener {
+            activity?.onBackPressedDispatcher?.onBackPressed()
+        }""",
+    "onBackPressedDispatcher?.onBackPressed()",
+)
+# 设置根页同理（子页本来就是返回箭头+popBackStack，保持逐页）
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/SettingsFragment.kt",
+    """            toolbar.setNavigationIcon(R.drawable.ic_navigation_menu)
+            toolbar.setNavigationContentDescription(R.string.navigation_open_drawer)
+            toolbar.setNavigationOnClickListener {
+                (activity as? MainActivity)?.binding?.drawerLayout?.openNavigation()
+            }""",
+    """            // ifly_settings_back_arrow
+            toolbar.setNavigationIcon(R.drawable.baseline_arrow_back_24)
+            toolbar.setNavigationContentDescription(R.string.navigation_back)
+            toolbar.setNavigationOnClickListener {
+                activity?.onBackPressedDispatcher?.onBackPressed()
+            }""",
+    "ifly_settings_back_arrow",
+)
+# 配置页（旧节点页）汉堡改返回箭头；多选模式的关闭图标不动
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ConfigurationFragment.kt",
+    """                setNavigationIcon(R.drawable.ic_navigation_menu, R.string.navigation_open_drawer)""",
+    """                // ifly_config_back_arrow
+                setNavigationIcon(R.drawable.baseline_arrow_back_24, R.string.navigation_back)""",
+    "ifly_config_back_arrow",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ConfigurationFragment.kt",
+    """                    (activity as? MainActivity)?.binding?.drawerLayout?.openNavigation()""",
+    """                    requireActivity().onBackPressedDispatcher.onBackPressed() // ifly_config_back_click""",
+    "ifly_config_back_click",
+)
+
+# 逐页返回：fragment 切换记历史，返回先退上一页、栈空才回工具页
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    """    fun displayFragment(fragment: ToolbarFragment) {
+        currentMainFragment = fragment""",
+    """    fun displayFragment(fragment: ToolbarFragment) {
+        IflyNav.onDisplay(this, fragment) // ifly_nav_history
+        currentMainFragment = fragment""",
+    "ifly_nav_history",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
+    """        onBackPressedDispatcher.addCallback {
+            if (intent.getStringExtra("ifly_from") != null) {
+                finish()
+            } else if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {""",
+    """        onBackPressedDispatcher.addCallback {
+            if (IflyNav.handleBack(this@MainActivity)) {
+                // ifly_nav_back: 已退到上一子页
+            } else if (intent.getStringExtra("ifly_from") != null) {
+                finish()
+            } else if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {""",
+    "ifly_nav_back",
+)

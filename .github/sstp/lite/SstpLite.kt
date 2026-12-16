@@ -451,7 +451,7 @@ class SstpLiteActivity : ThemedActivity() {
     private val ticker = object : Runnable {
         override fun run() { refreshLatencies(); refreshStatus(); handler.postDelayed(this, 2000) }
     }
-    override fun onResume() { super.onResume(); handler.postDelayed(ticker, 2000) }
+    override fun onResume() { super.onResume(); IflyUi.replayNav(); handler.postDelayed(ticker, 2000) }
     override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { IflyUi.goPage(this, 1, 0) }
@@ -483,7 +483,7 @@ class SstpLiteActivity : ThemedActivity() {
         IflyUi.applyStatusBar(this)
         connector = SstpLiteConnector(this)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(IflyUi.BG)
+            orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground()
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
