@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Energy 2.1.19: 整页横向平移，与底栏胶囊同曲线(fast_out_slow_in=0.4,0,0.2,1)同时长 -->
+<!-- Energy 2.1.19: 整页横向平移，与底栏胶囊同曲线(FlClash Curves.easeOut=0,0,0.58,1)同时长 -->
 <set xmlns:android="http://schemas.android.com/apk/res/android" android:duration="165">
-    <translate android:fromXDelta="45%p" android:toXDelta="100%p" android:interpolator="@android:interpolator/fast_out_slow_in" />
+    <translate android:fromXDelta="45%p" android:toXDelta="100%p" android:interpolator="@interpolator/ifly_ease_out" />
 </set>

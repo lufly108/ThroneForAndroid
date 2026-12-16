@@ -75,6 +75,9 @@ object IflyUi {
             val dark = themeIndex(activity) == THEMES.lastIndex
             androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                 .isAppearanceLightStatusBars = !dark
+            // 窗口底色与页面一致，滑动露边不闪白（FlClash 单页无此问题）
+            activity.window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(BG))
         } catch (_: Throwable) {}
     }
 
@@ -169,7 +172,7 @@ object IflyUi {
 
     // ---- 底栏胶囊与页面转场同步（2.1.19，仿 FlClash 切换效果）----
     // 页面整页 100% 横向平移（anim/ifly_slide_*，300ms，fast_out_slow_in），
-    // 胶囊用同一条 PathInterpolator(0.4,0,0.2,1) 同时长滑动，图标/文字颜色随进度渐变。
+    // 胶囊用 FlClash Curves.easeOut(0,0,0.58,1) 同时长滑动，图标/文字颜色随进度渐变。
     // goPage 记下出发页 + 已拖进度 + 剩余时长，目标页底栏创建/恢复时从该进度续滑，不跳位。
     var navFrom = -1
     private var navProgress = 0f
@@ -190,7 +193,7 @@ object IflyUi {
 
     private val NAV_EVAL = android.animation.ArgbEvaluator()
     private fun navInterpolator() =
-        android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
+        android.view.animation.PathInterpolator(0f, 0f, 0.58f, 1f) // FlClash Curves.easeOut
 
     private fun paintNav(bar: NavBar, from: Int, to: Int, fraction: Float) {
         val f = fraction.coerceIn(0f, 1f)
@@ -490,8 +493,8 @@ object IflyUi {
                     val dx = ev.x - downX
                     val dy = ev.y - downY
                     if (!engaged) {
-                        if (kotlin.math.abs(dx) > dp(activity, 16) &&
-                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f) {
+                        if (kotlin.math.abs(dx) > dp(activity, 10) &&
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.4f) {
                             engaged = true
                             engageDx = dx // 扣掉接管阈值，位移从 0 起 1:1 跟手不跳
                             val cancel = MotionEvent.obtain(ev)
@@ -1246,10 +1249,10 @@ class IflyConfigActivity : ThemedActivity() {
                     IflyUi.setTextIfChanged(btn, "全部测速")
                 }
             }
-            if (wasTesting && !st.running && st.groupId == currentGid() && st.total > 0) {
+            if (wasTesting && !st.running && st.total > 0 && !IflyTest.copying) {
+                wasTesting = false
                 sortByLatency(silent = true)
-            }
-            wasTesting = st.running
+            } else if (st.running) wasTesting = true
         } catch (_: Throwable) {}
         renderTraffic()
         renderNodes(onlyLatency = true)
@@ -1290,12 +1293,6 @@ class IflyConfigActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 24), IflyUi.dp(this@IflyConfigActivity, 24))
             setOnClickListener { updateSubscription() }
         })
-        pill.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_ifly_sort); setColorFilter(IflyUi.TEXT)
-            layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 24), IflyUi.dp(this@IflyConfigActivity, 24))
-                .apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 16) }
-            setOnClickListener { sortByLatency() }
-        })
         head.addView(pill)
         head.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_ifly_plus); setColorFilter(IflyUi.TEXT)
@@ -1305,7 +1302,7 @@ class IflyConfigActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 IflyUi.dp(this@IflyConfigActivity, 48), IflyUi.dp(this@IflyConfigActivity, 48)
             ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
-            setOnClickListener { showAddSubscription() }
+            setOnClickListener { showAddMenu() }
         })
         content.addView(head)
 
@@ -1324,7 +1321,7 @@ class IflyConfigActivity : ThemedActivity() {
         content.addView(trafficBox)
         renderTraffic()
 
-        // 操作栏：全部测速 / 连接最快 / 按延迟排序 / 删除不可用（选中态随点击切换）
+        // 操作栏：全部测速 / 连接最快 / 删除不可用（测完自动排序，无手动排序按钮）
         val actRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, IflyUi.dp(this@IflyConfigActivity, 10))
@@ -1347,15 +1344,12 @@ class IflyConfigActivity : ThemedActivity() {
             } else if (members().isEmpty()) {
                 Toast.makeText(this, "这个分组没有节点", Toast.LENGTH_SHORT).show()
             } else {
-                val ok = try {
-                    io.nekohasekai.sagernet.ui.test.TestSessionClient.startGroup(
-                        io.nekohasekai.sagernet.bg.test.TestSpec.KIND_URL, currentGid())
-                } catch (_: Throwable) { false }
-                Toast.makeText(this, if (ok) "测速中，测完自动排序" else "测速没启动，稍后再试", Toast.LENGTH_SHORT).show()
+                // SSTP 走前置链式测速（直连被墙全超时），结果写回节点
+                Toast.makeText(this, IflyTest.start(this, members().map { it.id }, "全部节点"),
+                    Toast.LENGTH_SHORT).show()
             }
         }
         actBtn("连接最快") { connectFastest() }
-        actBtn("按延迟排序") { sortByLatency() }
         actBtn("删除不可用") { deleteUnavailable() }
         content.addView(actRow)
         paintActBtns()
@@ -1377,6 +1371,7 @@ class IflyConfigActivity : ThemedActivity() {
         root.addView(IflyUi.bottomNav(this, 2))
         setContentView(root)
         renderNodes()
+        handleImportTexts(intent)
     }
 
     @Deprecated("Deprecated in Java")
@@ -1432,6 +1427,7 @@ class IflyConfigActivity : ThemedActivity() {
 
     private fun members() = try {
         io.nekohasekai.sagernet.database.ProfileManager.members(currentGid())
+            .filter { it.name != "EnergyTest" }
     } catch (_: Throwable) { emptyList() }
 
     private fun renderTraffic() {
@@ -1571,6 +1567,12 @@ class IflyConfigActivity : ThemedActivity() {
             IflyChain.invalidate()
             runOnUiThread {
                 try {
+                    // 同步清链式页选中残留（配置页删了链式页不能还留着）
+                    val prefs = IflyChain.prefs(this)
+                    val edit = prefs.edit()
+                    if (prefs.getLong("chain_front", -1) in ids) edit.remove("chain_front")
+                    if (prefs.getLong("chain_landing", -1) in ids) edit.remove("chain_landing")
+                    edit.apply()
                     if (io.nekohasekai.sagernet.database.DataStore.selectedProxy in ids) {
                         io.nekohasekai.sagernet.database.DataStore.selectedProxy =
                             members().firstOrNull()?.id ?: -1L
@@ -1606,7 +1608,7 @@ class IflyConfigActivity : ThemedActivity() {
             } catch (_: Throwable) {}
             runOnUiThread {
                 lastLatencySig = ""; renderNodes()
-                Toast.makeText(this, if (silent) "测速完成，已自动排序" else "已按延迟排序", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "测速完成，已自动排序", Toast.LENGTH_SHORT).show()
             }
         }.start()
     }
@@ -1652,6 +1654,74 @@ class IflyConfigActivity : ThemedActivity() {
         }
         // 完成靠 SubscriptionQueue 回调刷新，不猜时间
     }
+
+
+    /** + 添加菜单（2.1.20）：扫描二维码 / 剪贴板导入 / 文件导入 / 添加订阅。 */
+    private fun showAddMenu() {
+        val items = arrayOf("扫描二维码", "从剪贴板导入", "从文件中导入", "添加订阅")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("添加节点")
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> try {
+                        startActivity(Intent(this, ScannerActivity::class.java))
+                    } catch (e: Throwable) {
+                        Toast.makeText(this, "打开扫码失败: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                    1 -> {
+                        val text = try {
+                            io.nekohasekai.sagernet.SagerNet.getClipboardText().trim()
+                        } catch (_: Throwable) { "" }
+                        if (text.isEmpty()) {
+                            Toast.makeText(this, "剪贴板是空的，先复制节点链接", Toast.LENGTH_SHORT).show()
+                        } else {
+                            SubscribeFlows.importText(this, text, currentGid())
+                            handler.postDelayed({ IflyChain.invalidate(); lastLatencySig = ""; renderNodes() }, 1500)
+                        }
+                    }
+                    2 -> try {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }, REQ_IMPORT_FILE)
+                    } catch (e: Throwable) {
+                        Toast.makeText(this, "打开文件失败: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                    3 -> showAddSubscription()
+                }
+            }.show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_IMPORT_FILE && resultCode == Activity.RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                SubscribeFlows.importUris(this, listOf(uri), currentGid())
+                handler.postDelayed({ IflyChain.invalidate(); lastLatencySig = ""; renderNodes() }, 1500)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleImportTexts(intent)
+    }
+
+    /** 扫码结果回配置页导入（ScannerActivity 已改指这里，不跳旧界面）。 */
+    private fun handleImportTexts(intent: Intent?) {
+        val texts = intent?.getStringArrayListExtra("importTexts") ?: return
+        intent.removeExtra("importTexts")
+        if (texts.isNotEmpty()) {
+            SubscribeFlows.importTexts(this, texts, currentGid())
+            handler.postDelayed({ IflyChain.invalidate(); lastLatencySig = ""; renderNodes() }, 1500)
+        }
+    }
+
+    companion object { private const val REQ_IMPORT_FILE = 4720 }
 
     private fun showAddSubscription() {
         val nameInput = android.widget.EditText(this).apply { hint = "名称" }

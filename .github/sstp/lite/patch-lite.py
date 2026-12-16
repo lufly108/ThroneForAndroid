@@ -598,3 +598,17 @@ _replace(
             } else if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {""",
     "ifly_nav_back",
 )
+
+# 扫码结果回配置页导入（2.1.20），不跳旧 MainActivity 界面
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ScannerActivity.kt",
+    """        startActivity(Intent(this, MainActivity::class.java).apply {
+            putStringArrayListExtra(MainActivity.EXTRA_IMPORT_TEXTS, ArrayList(texts))
+        })""",
+    """        // ifly_scan_to_config
+        startActivity(Intent(this, IflyConfigActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putStringArrayListExtra("importTexts", ArrayList(texts))
+        })""",
+    "ifly_scan_to_config",
+)
