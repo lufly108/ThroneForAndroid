@@ -183,9 +183,18 @@ class SstpLiteConnector(private val activity: Activity) {
 
 /** 链式融合：前置(VLESS等) + SSTP 落地，复用主服务链式配置生成。 */
 object IflyChain {
-    fun all(): List<io.nekohasekai.sagernet.database.ProxyEntity> = try {
-        io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.getAll()
-    } catch (_: Throwable) { emptyList() }
+    // 节点表缓存：仪表盘每秒刷新多次全表查询（200+ 节点逐个解析）是滑动卡顿主因
+    private var cache: List<io.nekohasekai.sagernet.database.ProxyEntity> = emptyList()
+    private var cacheAt = 0L
+    fun all(): List<io.nekohasekai.sagernet.database.ProxyEntity> {
+        val now = System.currentTimeMillis()
+        if (now - cacheAt < 1200 && cache.isNotEmpty()) return cache
+        val fresh = try {
+            io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.getAll()
+        } catch (_: Throwable) { emptyList() }
+        if (fresh.isNotEmpty()) { cache = fresh; cacheAt = now }
+        return fresh
+    }
     fun fronts() = all().filter { it.type != "sstp" && it.type != "chain" }
     fun landings() = all().filter { it.type == "sstp" }
     fun prefs(ctx: android.content.Context) = SstpLiteStore.prefs(ctx)

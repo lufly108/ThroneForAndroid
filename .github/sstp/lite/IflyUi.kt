@@ -183,7 +183,7 @@ object IflyUi {
             val target = (pad + itemW * selected).toFloat()
             if (animate && navFrom in 0..3 && navFrom != selected) {
                 indicator.translationX = (pad + itemW * navFrom).toFloat()
-                indicator.animate().translationX(target).setDuration(340)
+                indicator.animate().translationX(target).setDuration(260)
                     .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
             } else {
                 indicator.translationX = target
@@ -314,7 +314,7 @@ object IflyUi {
                     val dy = ev.y - downY
                     if (!engaged) {
                         val target = index + if (dx < 0) 1 else -1
-                        if (kotlin.math.abs(dx) > dp(activity, 28) &&
+                        if (kotlin.math.abs(dx) > dp(activity, 16) &&
                             kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f &&
                             target in 0..3) {
                             engaged = true
@@ -326,8 +326,7 @@ object IflyUi {
                     }
                     val r = root() ?: return true
                     val maxShift = r.width * 0.55f
-                    r.translationX = (dx * 0.6f).coerceIn(-maxShift, maxShift)
-                    r.alpha = 1f - kotlin.math.abs(dx) / r.width.coerceAtLeast(1) * 0.18f
+                    r.translationX = (dx * 0.85f).coerceIn(-maxShift, maxShift)
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -337,10 +336,10 @@ object IflyUi {
                     val r = root()
                     if (ev.actionMasked == MotionEvent.ACTION_UP &&
                         kotlin.math.abs(dx) > dp(activity, 72)) {
-                        r?.translationX = 0f; r?.alpha = 1f
+                        r?.translationX = 0f
                         goPage(activity, index, index + if (dx < 0) 1 else -1)
                     } else {
-                        r?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(240)
+                        r?.animate()?.translationX(0f)?.setDuration(180)
                             ?.setInterpolator(android.view.animation.DecelerateInterpolator())?.start()
                     }
                     return true
@@ -405,7 +404,6 @@ class IflyHomeActivity : ThemedActivity() {
     private lateinit var downTotal: TextView
     private lateinit var configSummary: TextView
     private lateinit var bigBtn: ImageButton
-    private lateinit var countryBadge: TextView
     private lateinit var powerFrame: FrameLayout
     private lateinit var frontPill: Button
     private lateinit var landingPill: Button
@@ -419,11 +417,6 @@ class IflyHomeActivity : ThemedActivity() {
     private lateinit var downSpark: IflySparkView
     private val upHistory = ArrayDeque<Float>()
     private val downHistory = ArrayDeque<Float>()
-    private var wasConnected = false
-    private var lastExitTry = 0L
-    private var exitIdentity = ""
-    private var exitFetchedFor = ""
-    private var exitListenerWrapped = false
     private var inRefresh = false
     private lateinit var notesView: IflyWaveBarsView
     private val swipe by lazy { IflyUi.SwipeNav(this, 0) }
@@ -552,31 +545,29 @@ class IflyHomeActivity : ThemedActivity() {
         }
         chipRow.addView(latencyChip)
         leftCol.addView(chipRow)
-        countryBadge = TextView(this).apply {
-            text = "--"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(IflyUi.MUTED)
-            typeface = Typeface.DEFAULT_BOLD
+        // 出口国家图标位改放跳动波形音符，不再显示国家图标
+        notesView = IflyWaveBarsView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply {
+                val pad = IflyUi.dp(this@IflyHomeActivity, 5)
+                setMargins(pad, pad, pad, pad)
+            }
+        }
+        val waveBadge = FrameLayout(this).apply {
             background = IflyUi.rounded(IflyUi.LIGHT, 18, this@IflyHomeActivity)
             layoutParams = LinearLayout.LayoutParams(
                 IflyUi.dp(this@IflyHomeActivity, 52), IflyUi.dp(this@IflyHomeActivity, 52)
             ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 12) }
+            addView(notesView)
         }
-        midRow.addView(countryBadge)
+        midRow.addView(waveBadge)
         midRow.addView(leftCol)
         bigBtn = IflyUi.bigRoundButton(this)
         bigBtn.setOnClickListener { toggle() }
         powerFrame = IflyUi.powerWithRing(this, bigBtn)
         midRow.addView(powerFrame)
         statusCard.addView(midRow)
-        notesView = IflyWaveBarsView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 46)
-            ).apply { bottomMargin = IflyUi.dp(this@IflyHomeActivity, 10) }
-        }
-        statusCard.addView(notesView)
-
         val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val runCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -909,51 +900,7 @@ class IflyHomeActivity : ThemedActivity() {
         IflyUi.setTextIfChanged(nodeName, shown?.displayName() ?: liteNode?.name ?: "未选择节点")
         IflyUi.setTextIfChanged(nodeServer, shown?.displayAddress()?.ifEmpty { "—" }
             ?: liteNode?.let { "${it.host}:${it.port}" } ?: "—")
-        // 出口国家：以当前模式的出口节点为准（链式=落地，Energy=该节点），
-        // ExitIp 是旧界面 StatsBar 管生命周期的，新界面必须自己清旧值再查，
-        // 否则上次前置/单节点的国家（如 JP）会一直顶替落地国家（如 KR）。
         val state0 = io.nekohasekai.sagernet.database.DataStore.serviceState
-        val identity = "$mode:${shown?.id ?: -1}"
-        if (state0.connected && identity != exitIdentity) {
-            exitIdentity = identity
-            exitFetchedFor = ""
-            lastExitTry = 0L
-            try { io.nekohasekai.sagernet.widget.ExitIp.clear() } catch (_: Throwable) {}
-        }
-        if (!state0.connected && exitIdentity.isNotEmpty()) {
-            exitIdentity = ""
-            exitFetchedFor = ""
-            try { io.nekohasekai.sagernet.widget.ExitIp.clear() } catch (_: Throwable) {}
-        }
-        wasConnected = state0.connected
-        if (state0.connected) try {
-            val exit = io.nekohasekai.sagernet.widget.ExitIp
-            if (exit.info != null && exitFetchedFor.isEmpty()) exitFetchedFor = identity
-            if (io.nekohasekai.sagernet.database.DataStore.exitCountryLookup &&
-                exitFetchedFor != identity && exit.info == null && !exit.refreshing &&
-                System.currentTimeMillis() - lastExitTry > 60_000) {
-                lastExitTry = System.currentTimeMillis()
-                if (!exitListenerWrapped) {
-                    exitListenerWrapped = true
-                    val prev = exit.listener
-                    exit.listener = { prev?.invoke(); refresh() }
-                }
-                exit.ensure()
-            }
-        } catch (_: Throwable) {}
-        val exitCode = if (state0.connected && exitFetchedFor == identity) try {
-            io.nekohasekai.sagernet.widget.ExitIp.info?.countryCode?.takeIf { it.isNotEmpty() }
-        } catch (_: Throwable) { null } else null
-        val code = exitCode
-            ?: shown?.testCountry?.takeIf { it.length == 2 }
-            ?: shown?.let { Regex("(?<![A-Z])([A-Z]{2})(?![A-Z])").find(it.displayName())?.groupValues?.get(1) }
-            ?: if (shown == null) liteNode?.let {
-                Regex("(?<![A-Z])([A-Z]{2})(?![A-Z])").find(it.name)?.groupValues?.get(1)
-            } else null
-        IflyUi.setTextIfChanged(countryBadge, if (code != null) {
-            val flag = code.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
-            "$flag $code"
-        } else "--")
         if (::notesView.isInitialized) {
             notesView.setActive(state0.connected || SstpLiteState.running)
         }
@@ -1835,7 +1782,7 @@ class IflySparkView(ctx: Context) : View(ctx) {
 object IflyOutbound {
     val LABELS = listOf("规则", "全局", "直连")
     val DESCS = listOf(
-        "规则：国内域名/IP 直连，其余走代理",
+        "规则：国内域名/IP 直连（国内 DNS 解析），其余走代理",
         "全局：全部走代理（局域网直连）",
         "直连：全部不走代理"
     )
@@ -1844,6 +1791,19 @@ object IflyOutbound {
 
     private fun profile(mode: Int) = io.nekohasekai.sagernet.route.RouteProfile().apply {
         name = NAMES[mode]
+        // 参数配好默认生效：档案自带 DNS，不受旧全局设置拖累。
+        // 国内域名走国内 UDP DNS 直连解析（就近 CDN、快），国外走 DoH 经代理防污染；
+        // 禁 IPv6 避免 AAAA 等待（SSTP 隧道 IPv4）。
+        custom_dns = true
+        dns = io.nekohasekai.sagernet.route.RouteDns(
+            remoteDns = "https://8.8.8.8/dns-query",
+            remoteDnsDisableIpv6 = true,
+            directDns = "223.5.5.5",
+            directDnsDisableIpv6 = true,
+            dnsFinalOut = "remote",
+            enableDnsRouting = true,
+            fakeDns = false
+        )
         val proxy = io.nekohasekai.sagernet.route.OutboundIds.PROXY
         val direct = io.nekohasekai.sagernet.route.OutboundIds.DIRECT
         fun rule(ruleName: String, outbound: Long,
@@ -1857,8 +1817,8 @@ object IflyOutbound {
                 rules = mutableListOf(
                     rule("局域网直连", direct) { ip_is_private = true },
                     rule("国内域名直连", direct) { rule_set = mutableListOf("geosite-cn") },
-                    rule("国内 IP 直连", direct) { rule_set = mutableListOf("geoip-cn") },
-                    rule("cn 域名直连", direct) { domain_suffix = mutableListOf("cn") }
+                    rule("cn 域名直连", direct) { domain_suffix = mutableListOf("cn") },
+                    rule("国内 IP 直连", direct) { rule_set = mutableListOf("geoip-cn") }
                 )
             }
             1 -> {
@@ -1874,12 +1834,34 @@ object IflyOutbound {
 
     /** 建齐三个档案；首次默认切到规则模式。返回当前模式（-1=自定义档案）。 */
     fun ensure(ctx: Context): Int = try {
+        val prefs = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+        // 2.1.18 参数迁移：旧版已建档案不会自动更新规则/DNS，必须原地重写一次，
+        // 否则国内分流仍用旧参数（国内慢根因之一）。之后尊重用户自己的修改。
+        val migrate = !prefs.getBoolean("outbound_params_v18", false)
         val existing = io.nekohasekai.sagernet.database.RouteManager.usable()
         for (mode in 0..2) {
             val found = existing.firstOrNull { it.name == NAMES[mode] }
-            ids[mode] = found?.id ?: io.nekohasekai.sagernet.database.RouteManager.save(profile(mode))
+            ids[mode] = when {
+                found == null -> io.nekohasekai.sagernet.database.RouteManager.save(profile(mode))
+                migrate -> io.nekohasekai.sagernet.database.RouteManager.save(
+                    profile(mode).apply { id = found.id })
+                else -> found.id
+            }
         }
-        val prefs = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+        if (migrate) {
+            // 全局 DNS 同步配好，设置页看到的与实际生效一致，不留半成品
+            try {
+                val ds = io.nekohasekai.sagernet.database.DataStore
+                ds.remoteDns = "https://8.8.8.8/dns-query"
+                ds.remoteDnsDisableIpv6 = true
+                ds.directDns = "223.5.5.5"
+                ds.directDnsDisableIpv6 = true
+                ds.dnsFinalOut = "remote"
+                ds.enableDnsRouting = true
+                ds.rulesetMirror = 1
+            } catch (_: Throwable) {}
+            prefs.edit().putBoolean("outbound_params_v18", true).apply()
+        }
         if (!prefs.getBoolean("outbound_init", false)) {
             applyMode(0)
             prefs.edit().putBoolean("outbound_init", true).apply()
@@ -2032,7 +2014,7 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
             level += (levelTarget - level) * 0.12f
             phase += if (active) 0.045f + level * 0.16f else 0.012f
             invalidate()
-            postDelayed(this, 33)
+            postDelayed(this, 50)
         }
     }
     fun setActive(on: Boolean) { active = on; if (!on) levelTarget = 0f }
@@ -2060,7 +2042,7 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width == 0 || height == 0) return
-        val bars = 40
+        val bars = if (width < IflyUi.dp(context, 90)) 14 else 32
         val midY = height / 2f
         val amp = if (active) 0.22f + level * 0.78f else 0.13f
         val breath = 0.75f + 0.25f * kotlin.math.sin(phase * 1.4f).toFloat()
