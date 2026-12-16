@@ -1398,18 +1398,29 @@ class IflyConfigActivity : ThemedActivity() {
         return try {
             val prefs = IflyChain.prefs(this)
             val gid = prefs.getLong("chain_import_gid", -1L)
-            if (gid <= 0) return false
+            if (gid < 0) return false
             prefs.edit().remove("chain_import_gid").apply()
-            if (io.nekohasekai.sagernet.database.GroupRepo.get(gid) == null) return false
-            io.nekohasekai.sagernet.database.GroupRepo.setCurrent(gid)
+            if (io.nekohasekai.sagernet.database.GroupRepo.get(gid) != null) {
+                io.nekohasekai.sagernet.database.GroupRepo.setCurrent(gid)
+            }
             IflyChain.invalidate()
             renderTabs(); lastTrafficSig = ""; renderTraffic()
             lastLatencySig = ""; renderNodes()
             true
         } catch (_: Throwable) { false }
     }
+    private var lastMembersSig = ""
     private fun tick() {
         consumeChainImport()
+        try {
+            val sig = currentGid().toString() + ":" + members().joinToString(",") { it.id.toString() }
+            if (lastMembersSig.isNotEmpty() && sig != lastMembersSig) {
+                IflyChain.invalidate()
+                renderTabs(); lastTrafficSig = ""; renderTraffic()
+                lastLatencySig = ""; renderNodes()
+            }
+            lastMembersSig = sig
+        } catch (e: Throwable) { IflyUi.log("config sync", e) }
         // 测速进度 + 完成自动排序（running true->false 边沿）
         try {
             val st = io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value
@@ -1599,7 +1610,7 @@ class IflyConfigActivity : ThemedActivity() {
         IflyUi.replayNav(this)
         try { io.nekohasekai.sagernet.group.SubscriptionQueue.register(subCallback) } catch (_: Throwable) {}
         handler.removeCallbacks(ticker)
-        handler.postDelayed(ticker, 1000)
+        handler.post(ticker)
         if (!consumeChainImport()) {
             lastLatencySig = ""; renderNodes()
             renderTabs()

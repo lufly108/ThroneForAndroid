@@ -1039,7 +1039,9 @@ class SstpLiteActivity : ThemedActivity() {
                     // 记下导入分组，配置页回来自动切过去（2.1.21 两页同步）
                     try {
                         val gid = io.nekohasekai.sagernet.database.GroupRepo.currentId()
-                        IflyChain.prefs(this).edit().putLong("chain_import_gid", gid).apply()
+                        IflyChain.invalidate()
+                        IflyChain.prefs(this).edit().putLong("chain_import_gid", gid)
+                            .putLong("chain_import_at", System.currentTimeMillis()).apply()
                     } catch (_: Throwable) {}
                 }
                 Toast.makeText(this, "已导入 $added 个节点", Toast.LENGTH_SHORT).show()
