@@ -480,7 +480,7 @@ class IflyHomeActivity : ThemedActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = IflyUi.dp(this@IflyHomeActivity, 14) }
         }
-        listOf("链式·SSTP", "Energy").forEachIndexed { i, label ->
+        listOf("链式", "Energy").forEachIndexed { i, label ->
             val btn = TextView(this).apply {
                 text = label
                 textSize = 15f
@@ -536,7 +536,7 @@ class IflyHomeActivity : ThemedActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 8), 0, 0)
         }
-        modeChip = IflyUi.chip(this, "链式·SSTP").apply {
+        modeChip = IflyUi.chip(this, "链式").apply {
             setTextColor(IflyUi.BLUE); typeface = Typeface.DEFAULT_BOLD
         }
         chipRow.addView(modeChip)
@@ -933,7 +933,7 @@ class IflyHomeActivity : ThemedActivity() {
         IflyUi.setTextIfChanged(frontPill, "前置: " + (front?.displayName() ?: "未选择") + latText(front))
         IflyUi.setTextIfChanged(landingPill, "落地: " + (landing?.displayName() ?: "未选择") + latText(landing))
         IflyUi.setTextIfChanged(singlePill, "节点: " + (single?.displayName() ?: "未选择") + latText(single))
-        IflyUi.setTextIfChanged(modeChip, if (mode == 1) "Energy" else "链式·SSTP")
+        IflyUi.setTextIfChanged(modeChip, if (mode == 1) "Energy" else "链式")
         IflyUi.setTextIfChanged(latencyChip, when {
             shown == null -> "未选择"
             shown.latency > 0 -> "${shown.latency} ms"
