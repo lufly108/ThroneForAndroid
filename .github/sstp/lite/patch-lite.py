@@ -529,7 +529,7 @@ _replace(
     """        toolbar?.setNavigationIcon(R.drawable.ic_navigation_menu)
         toolbar?.setNavigationContentDescription(R.string.navigation_open_drawer)""",
     """        // ifly_back_arrow: Energy 无抽屉，工具栏左上角是返回箭头
-        toolbar?.setNavigationIcon(R.drawable.baseline_arrow_back_24)
+        toolbar?.setNavigationIcon(R.drawable.ic_ifly_back_d)
         toolbar?.setNavigationContentDescription(R.string.navigation_back)""",
     "ifly_back_arrow",
 )
@@ -552,7 +552,7 @@ _replace(
                 (activity as? MainActivity)?.binding?.drawerLayout?.openNavigation()
             }""",
     """            // ifly_settings_back_arrow
-            toolbar.setNavigationIcon(R.drawable.baseline_arrow_back_24)
+            toolbar.setNavigationIcon(R.drawable.ic_ifly_back_d)
             toolbar.setNavigationContentDescription(R.string.navigation_back)
             toolbar.setNavigationOnClickListener {
                 activity?.onBackPressedDispatcher?.onBackPressed()
@@ -564,7 +564,7 @@ _replace(
     "app/src/main/java/io/nekohasekai/sagernet/ui/ConfigurationFragment.kt",
     """                setNavigationIcon(R.drawable.ic_navigation_menu, R.string.navigation_open_drawer)""",
     """                // ifly_config_back_arrow
-                setNavigationIcon(R.drawable.baseline_arrow_back_24, R.string.navigation_back)""",
+                setNavigationIcon(R.drawable.ic_ifly_back_d, R.string.navigation_back)""",
     "ifly_config_back_arrow",
 )
 _replace(
@@ -611,4 +611,37 @@ _replace(
             putStringArrayListExtra("importTexts", ArrayList(texts))
         })""",
     "ifly_scan_to_config",
+)
+
+# 返回按钮 D 款（2.1.21）：设置子页同款 + 浅色圆底不能被白色主题黑 tint 染成黑盘
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/SettingsFragment.kt",
+    """            toolbar.setNavigationIcon(R.drawable.baseline_arrow_back_24)""",
+    """            toolbar.setNavigationIcon(R.drawable.ic_ifly_back_d) // ifly_back_d_nested""",
+    "ifly_back_d_nested",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/SettingsFragment.kt",
+    """        if (Theme.isWhiteTheme()) {
+            toolbar.navigationIcon?.setTint(ContextCompat.getColor(requireContext(), R.color.black))
+        }""",
+    """        // ifly_back_d_no_tint: D 款自带浅圆底+粗黑箭头，不再黑 tint""",
+    "ifly_back_d_no_tint",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ToolbarFragment.kt",
+    """                navigationIcon?.setTint(ContextCompat.getColor(requireContext(), R.color.black))""",
+    """                // ifly_back_d_no_tint_toolbar: D 款自带配色，不黑 tint""",
+    "ifly_back_d_no_tint_toolbar",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ConfigurationFragment.kt",
+    """        if (Theme.isWhiteTheme()) {
+            toolbar.navigationIcon?.setTint(ContextCompat.getColor(requireContext(), R.color.black))
+        }""",
+    """        if (Theme.isWhiteTheme() && icon != R.drawable.ic_ifly_back_d) {
+            // ifly_back_d_no_tint_config: D 款自带配色；关闭图标照常黑 tint
+            toolbar.navigationIcon?.setTint(ContextCompat.getColor(requireContext(), R.color.black))
+        }""",
+    "ifly_back_d_no_tint_config",
 )

@@ -878,7 +878,7 @@ class SstpLiteActivity : ThemedActivity() {
         })
         btnRow.addView(IflyUi.pillButton(this, "订阅更新").apply {
             layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@SstpLiteActivity, 48), 1f)
-            setOnClickListener { startActivity(Intent(this@SstpLiteActivity, IflyConfigActivity::class.java)) }
+            setOnClickListener { IflyUi.goPage(this@SstpLiteActivity, 1, 2) }
         })
         landCard.addView(btnRow)
         content.addView(landCard)
@@ -941,8 +941,15 @@ class SstpLiteActivity : ThemedActivity() {
                 } catch (e: Throwable) {
                     Toast.makeText(this, "导入失败: ${e.message}", Toast.LENGTH_LONG).show()
                 }
+                if (added > 0) {
+                    // 记下导入分组，配置页回来自动切过去（2.1.21 两页同步）
+                    try {
+                        val gid = io.nekohasekai.sagernet.database.GroupRepo.currentId()
+                        IflyChain.prefs(this).edit().putLong("chain_import_gid", gid).apply()
+                    } catch (_: Throwable) {}
+                }
                 Toast.makeText(this, "已导入 $added 个节点", Toast.LENGTH_SHORT).show()
-                recreate()
+                syncLists(force = true)
             }
             .setNegativeButton("取消", null)
             .show()

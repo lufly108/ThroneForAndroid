@@ -241,7 +241,7 @@ object IflyUi {
         val from = navFrom
         val progress = navProgress
         val duration = navDuration
-        navFrom = bar.selected; navProgress = 0f; navDuration = 300L
+        navFrom = bar.selected; navProgress = 0f; navDuration = 220L
         if (from in 0..3 && from != bar.selected) {
             // 位置已同步预置（见 bottomNav），post 只为与窗口转场同帧起步，不等布局定位置
             navPendingBar = java.lang.ref.WeakReference(bar)
@@ -256,9 +256,23 @@ object IflyUi {
         }
     }
 
+    /** 切换时内容区轻微上浮淡入（不含底栏，底栏固定不动）。 */
+    private fun riseContent(activity: Activity) {
+        try {
+            val root = (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0) as? ViewGroup ?: return
+            val content = root.getChildAt(0) ?: return
+            content.animate().cancel()
+            content.alpha = 0.55f
+            content.translationY = dp(activity, 10).toFloat()
+            content.animate().alpha(1f).translationY(0f).setDuration(220)
+                .setInterpolator(navInterpolator()).start()
+        } catch (_: Throwable) {}
+    }
+
     /** 页面恢复时（CLEAR_TOP 复用旧页）补播胶囊滑动；无待播则归位选中。 */
     fun replayNav(activity: Activity) {
         val bar = navBars[activity] ?: return
+        if (navFrom in 0..3 && navFrom != bar.selected) riseContent(activity)
         if (navPendingBar?.get() === bar) return // 胶囊续滑已排队，等它与转场同步起步
         if (navFrom in 0..3 && navFrom != bar.selected) consumeNav(bar)
         else if (navFrom == bar.selected || navFrom == -1) {
@@ -374,6 +388,7 @@ object IflyUi {
         frame.addView(nav)
         val bar = NavBar(indicator, selected, iconViews, labelViews, pad, itemW)
         navBars[activity] = bar
+        val switching = navFrom in 0..3 && navFrom != selected
         // 预置胶囊位置+颜色到转场起点，consumeNav 再与页面动画同步起步续滑
         if (navFrom in 0..3 && navFrom != selected) {
             val f = navProgress.coerceIn(0f, 1f)
@@ -383,6 +398,7 @@ object IflyUi {
             indicator.translationX = bar.pos(selected)
         }
         consumeNav(bar)
+        if (switching) frame.post { riseContent(activity) }
         return frame
     }
 
@@ -419,10 +435,11 @@ object IflyUi {
      */
     fun goPage(activity: Activity, from: Int, to: Int, progress: Float = 0f) {
         if (to == from || to !in 0..3) return
-        val tier = tierFor(progress.coerceIn(0f, 1f))
+        // 2.1.21 固定底栏点击切换：原地淡入淡出，不整页横滑翻页；
+        // 两页底栏同位置交叉淡化看起来固定不动，胶囊在新页内滑动到选中项。
         navFrom = from
-        navProgress = tier / 100f
-        navDuration = tierDuration(tier)
+        navProgress = 0f
+        navDuration = 220L
         val cls = when (to) {
             0 -> IflyHomeActivity::class.java
             1 -> SstpLiteActivity::class.java
@@ -432,8 +449,7 @@ object IflyUi {
         activity.startActivity(Intent(activity, cls).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         })
-        val (enter, exit) = slideAnims(to > from, tier)
-        activity.overridePendingTransition(enter, exit)
+        activity.overridePendingTransition(R.anim.ifly_fade_in, R.anim.ifly_fade_out)
     }
 
     /**
@@ -478,6 +494,8 @@ object IflyUi {
         }
 
         fun onTouch(ev: MotionEvent): Boolean {
+            // 2.1.21：取消滑动翻页，固定底栏点击切换（老板要求，不要翻页生硬感）
+            return false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = ev.x; downY = ev.y; engaged = false; dragTarget = -1
@@ -1235,7 +1253,24 @@ class IflyConfigActivity : ThemedActivity() {
         }
         override fun onReloadNeeded(gid: Long) {}
     }
+    /** 链式页导入同步（2.1.21）：链式导入记下分组，配置页回来自动切到该分组重绘，
+     *  否则导入落别的分组时配置页停在当前分组看不见，像没同步。 */
+    private fun consumeChainImport(): Boolean {
+        return try {
+            val prefs = IflyChain.prefs(this)
+            val gid = prefs.getLong("chain_import_gid", -1L)
+            if (gid <= 0) return false
+            prefs.edit().remove("chain_import_gid").apply()
+            if (io.nekohasekai.sagernet.database.GroupRepo.get(gid) == null) return false
+            io.nekohasekai.sagernet.database.GroupRepo.setCurrent(gid)
+            IflyChain.invalidate()
+            renderTabs(); lastTrafficSig = ""; renderTraffic()
+            lastLatencySig = ""; renderNodes()
+            true
+        } catch (_: Throwable) { false }
+    }
     private fun tick() {
+        consumeChainImport()
         // 测速进度 + 完成自动排序（running true->false 边沿）
         try {
             val st = io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value
@@ -1416,8 +1451,10 @@ class IflyConfigActivity : ThemedActivity() {
         try { io.nekohasekai.sagernet.group.SubscriptionQueue.register(subCallback) } catch (_: Throwable) {}
         handler.removeCallbacks(ticker)
         handler.postDelayed(ticker, 1000)
-        lastLatencySig = ""; renderNodes()
-        renderTabs()
+        if (!consumeChainImport()) {
+            lastLatencySig = ""; renderNodes()
+            renderTabs()
+        }
     }
     override fun onPause() {
         handler.removeCallbacks(ticker)

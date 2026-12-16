@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp" android:height="44dp"
+    android:viewportWidth="44" android:viewportHeight="44">
+    <!-- Energy 2.1.21 返回按钮 D 款：浅色圆底 #F2EFE9 + 极简粗黑箭头 -->
+    <path android:pathData="M22,1.5a20.5,20.5 0 1,0 0.001,0z"
+        android:fillColor="#FFF2EFE9" android:strokeColor="#FFE3DCCB" android:strokeWidth="1"/>
+    <path android:pathData="M30.5,22H15M21.5,15L14.5,22L21.5,29"
+        android:strokeColor="#FF1A1A1A" android:strokeWidth="3.2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent"/>
+</vector>
