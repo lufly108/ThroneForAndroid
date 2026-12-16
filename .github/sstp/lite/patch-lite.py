@@ -164,15 +164,7 @@ patch(
 patch(
     "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt",
     "        navigation.setNavigationItemSelectedListener(this)\n",
-    """        // ifly_default_home: 默认首页仪表盘
-        if (savedInstanceState == null && intent.action == android.content.Intent.ACTION_MAIN
-            && intent.getStringExtra("ifly_nav") == null && intent.data == null
-        ) {
-            try {
-                startActivity(android.content.Intent(this, IflyHomeActivity::class.java))
-            } catch (_: Throwable) {
-            }
-        }
+    """        // ifly_default_home: 2.1.16 起启动入口已在仪表盘，MainActivity 不再跳转
 """,
     "ifly_default_home",
 )
@@ -385,3 +377,130 @@ def _about():
     pp.write_text(ss2)
     print("[patch] AboutFragment 项目文字已替换")
 _about()
+
+
+# --- 2.1.16 ---
+# 启动入口正式移交仪表盘：LAUNCHER/LEANBACK 从 MainActivity 移到 IflyHomeActivity(singleTask)，
+# MainActivity 降级 standard（保留 VIEW/SEND/QS 导入类 filter），后台重开新界面接管不被清栈。
+def _launcher_home():
+    import re
+    pp = pathlib.Path("app/src/main/AndroidManifest.xml")
+    ss = pp.read_text()
+    if "ifly_launcher_home" in ss:
+        print("[patch] Manifest 已有 ifly_launcher_home，跳过")
+        return
+    # MainActivity 去 singleTask
+    ss2 = ss.replace(
+        'android:name="io.nekohasekai.sagernet.ui.MainActivity"\n'
+        '            android:configChanges="uiMode"\n'
+        '            android:exported="true"\n'
+        '            android:launchMode="singleTask">',
+        'android:name="io.nekohasekai.sagernet.ui.MainActivity"\n'
+        '            android:configChanges="uiMode"\n'
+        '            android:exported="true">', 1)
+    assert ss2 != ss, "MainActivity launchMode 没匹配到"
+    ss = ss2
+    # 删 MainActivity 的 LAUNCHER / LEANBACK_LAUNCHER intent-filter
+    for cat in ("LAUNCHER", "LEANBACK_LAUNCHER"):
+        pat = re.compile(
+            r"            <intent-filter>\n"
+            r"                <action android:name=\"android\.intent\.action\.MAIN\" />\n"
+            r"\n"
+            r"                <category android:name=\"android\.intent\.category\." + cat + r"\" />\n"
+            r"            </intent-filter>\n")
+        ss, n = pat.subn("", ss, count=1)
+        assert n == 1, f"MainActivity {cat} filter 没匹配到"
+    # IflyHomeActivity 升为启动入口
+    old_home = """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:configChanges="uiMode"
+            android:label="仪表盘" />
+"""
+    new_home = """        <!-- ifly_launcher_home: Energy 启动入口 -->
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:configChanges="uiMode"
+            android:exported="true"
+            android:label="Energy"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+"""
+    assert old_home in ss, "IflyHomeActivity 条目没匹配到"
+    ss = ss.replace(old_home, new_home, 1)
+    pp.write_text(ss)
+    print("[patch] LAUNCHER 已移到 IflyHomeActivity，MainActivity 降级")
+_launcher_home()
+
+# 通知点击改指新仪表盘（服务通知 configureIntent + 平台警告通知）
+def _notif_home():
+    pp = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt")
+    ss = pp.read_text()
+    if "IflyHomeActivity" not in ss:
+        assert "import io.nekohasekai.sagernet.ui.MainActivity" in ss
+        ss = ss.replace("import io.nekohasekai.sagernet.ui.MainActivity",
+                        "import io.nekohasekai.sagernet.ui.IflyHomeActivity", 1)
+        assert "application, MainActivity::class.java" in ss
+        ss = ss.replace("application, MainActivity::class.java",
+                        "application, IflyHomeActivity::class.java", 1)
+        pp.write_text(ss)
+        print("[patch] SagerNet.configureIntent -> IflyHomeActivity")
+    pp = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/utils/PlatformNotifications.kt")
+    ss = pp.read_text()
+    if "IflyHomeActivity" not in ss:
+        assert "import io.nekohasekai.sagernet.ui.MainActivity" in ss
+        ss = ss.replace("import io.nekohasekai.sagernet.ui.MainActivity",
+                        "import io.nekohasekai.sagernet.ui.IflyHomeActivity\n"
+                        "import io.nekohasekai.sagernet.ui.IflyMainActivity", 1)
+        # wifi 权限流仍需 MainActivity 逻辑，经 IflyMainActivity 宿主打开，返回回新界面
+        old = """    fun wifiRulesInactive(context: Context) = post(
+        context, ID_WIFI_RULES, R.string.wifi_rules_inactive_title, R.string.wifi_rules_inactive_text,
+        mainIntent(context).putExtra(EXTRA_WIFI_PERMISSION, true),
+    )"""
+        new = """    fun wifiRulesInactive(context: Context) = post(
+        context, ID_WIFI_RULES, R.string.wifi_rules_inactive_title, R.string.wifi_rules_inactive_text,
+        Intent(context, IflyMainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            .putExtra(EXTRA_WIFI_PERMISSION, true),
+    )"""
+        assert old in ss, "wifiRulesInactive 没匹配到"
+        ss = ss.replace(old, new, 1)
+        assert "Intent(context, MainActivity::class.java)" in ss
+        ss = ss.replace("Intent(context, MainActivity::class.java)",
+                        "Intent(context, IflyHomeActivity::class.java)", 1)
+        pp.write_text(ss)
+        print("[patch] PlatformNotifications -> IflyHomeActivity")
+_notif_home()
+
+# 关于页：删检查更新，版本 (ThroneCore) -> (EnergyCore)
+def _about216():
+    import re
+    pp = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt")
+    ss = pp.read_text()
+    if "EnergyCore" in ss:
+        print("[patch] AboutFragment 已是 EnergyCore，跳过")
+        return
+    pat = re.compile(
+        r"                        \.apply \{\n"
+        r"                            if \(BuildConfig\.IN_APP_UPDATER\) \{\n"
+        r".*?"
+        r"                            \}\n"
+        r"                        \}\n", re.S)
+    ss2, n = pat.subn("", ss, count=1)
+    assert n == 1, "AboutFragment 检查更新块没匹配到"
+    ss = ss2
+    assert '"ThroneCore"' in ss
+    ss = ss.replace('"ThroneCore"', '"EnergyCore"', 1)
+    pp.write_text(ss)
+    print("[patch] AboutFragment 检查更新已删，EnergyCore")
+_about216()

@@ -221,6 +221,55 @@ object IflyChain {
         io.nekohasekai.sagernet.database.DataStore.selectedProxy = id
         return id
     }
+    /** 连接模式：0=链式（前置+SSTP落地），1=单节点（订阅节点直连，不加 SSTP）。 */
+    fun connMode(ctx: android.content.Context): Int =
+        prefs(ctx).getInt("conn_mode", 0).coerceIn(0, 1)
+    fun setConnMode(ctx: android.content.Context, mode: Int) {
+        prefs(ctx).edit().putInt("conn_mode", mode.coerceIn(0, 1)).apply()
+    }
+    /** 单节点模式的节点：已选中的非链式/非 SSTP 节点，否则前置列表第一个。 */
+    fun singleId(ctx: android.content.Context): Long {
+        val sel = try { io.nekohasekai.sagernet.database.DataStore.selectedProxy } catch (_: Throwable) { -1L }
+        val e = all().firstOrNull { it.id == sel }
+        if (e != null && e.type != "chain" && e.type != "sstp") return e.id
+        return frontId(ctx)
+    }
+    /**
+     * 已授权（或代理模式）直接启动服务，不跳无界面 VpnRequestActivity（跳屏根因）；
+     * 未授权才走授权页，且不加 NEW_TASK、无转场动画。
+     */
+    fun startDirect(ctx: android.content.Context) {
+        val needConsent = try {
+            io.nekohasekai.sagernet.database.DataStore.serviceMode ==
+                io.nekohasekai.sagernet.Key.MODE_VPN &&
+                android.net.VpnService.prepare(ctx) != null
+        } catch (_: Throwable) { false }
+        if (!needConsent) {
+            io.nekohasekai.sagernet.SagerNet.startService()
+        } else {
+            ctx.startActivity(android.content.Intent(ctx, VpnRequestActivity::class.java))
+            (ctx as? android.app.Activity)?.overridePendingTransition(0, 0)
+        }
+    }
+    /** 单节点开关：订阅节点直连，不加 SSTP。 */
+    fun toggleSingle(ctx: android.content.Context): String = try {
+        val state = io.nekohasekai.sagernet.database.DataStore.serviceState
+        if (state.canStop) {
+            io.nekohasekai.sagernet.SagerNet.stopService(); "已断开"
+        } else if (fronts().isEmpty()) {
+            "没有订阅节点，先到配置页导入订阅"
+        } else {
+            val id = singleId(ctx)
+            if (id < 0) "先选一个节点"
+            else {
+                io.nekohasekai.sagernet.database.DataStore.selectedProxy = id
+                startDirect(ctx)
+                "单节点连接中…"
+            }
+        }
+    } catch (e: Throwable) {
+        "连接失败: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+    }
     /** 点击必有反馈：任何异常都转成提示文字，绝不静默。 */
     fun toggle(ctx: android.content.Context): String = try {
         val state = io.nekohasekai.sagernet.database.DataStore.serviceState
@@ -233,18 +282,14 @@ object IflyChain {
         } else if (ensureChain(ctx) < 0) {
             "先选前置和 SSTP 落地节点"
         } else {
-            // 经 VpnRequestActivity 启动：处理 VPN 权限弹窗（直接 startService 无权限会静默失败）
-            ctx.startActivity(
-                android.content.Intent(ctx, VpnRequestActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            startDirect(ctx)
             "链式连接中…"
         }
     } catch (e: Throwable) {
         "连接失败: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
     }
     fun pick(ctx: android.content.Context, title: String, items: List<io.nekohasekai.sagernet.database.ProxyEntity>,
-             key: String, done: () -> Unit) {
+             key: String, done: (Long) -> Unit) {
         if (items.isEmpty()) { Toast.makeText(ctx, "没有可选节点，先到配置页导入", Toast.LENGTH_SHORT).show(); return }
         // 按测速结果排序：已测通的在前（延迟升序），超时靠后，未测最后；显示测速结果
         val sorted = items.sortedWith(compareBy(
@@ -258,7 +303,7 @@ object IflyChain {
                     else -> "  ·  未测速"
                 }
             }.toTypedArray()) { _, i ->
-                prefs(ctx).edit().putLong(key, sorted[i].id).apply(); done()
+                prefs(ctx).edit().putLong(key, sorted[i].id).apply(); done(sorted[i].id)
             }.show()
     }
 }
@@ -408,6 +453,8 @@ class SstpLiteActivity : ThemedActivity() {
     }
     override fun onResume() { super.onResume(); handler.postDelayed(ticker, 2000) }
     override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { IflyUi.goPage(this, 1, 0) }
     private fun refreshLatencies() {
         try {
             for (e in IflyChain.all()) {
@@ -462,7 +509,7 @@ class SstpLiteActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         left.addView(IflyUi.title(this, "状态"))
-        statusChip = IflyUi.chip(this, "未连接").apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; minWidth = IflyUi.dp(this@SstpLiteActivity, 96); gravity = android.view.Gravity.CENTER
+        statusChip = IflyUi.chip(this, "未连接").apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; width = IflyUi.dp(this@SstpLiteActivity, 112); gravity = android.view.Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = IflyUi.dp(this@SstpLiteActivity, 8) }
@@ -475,7 +522,9 @@ class SstpLiteActivity : ThemedActivity() {
             IflyUi.setRingActive(powerFrame, true)
             bigBtn.isEnabled = false
             val msg = IflyChain.toggle(this)
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            if (msg.contains("失败") || msg.contains("没有") || msg.contains("先")) {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
             bigBtn.postDelayed({ bigBtn.isEnabled = true; refreshStatus() }, 1500)
         }
         powerFrame = IflyUi.powerWithRing(this, bigBtn)
@@ -501,14 +550,6 @@ class SstpLiteActivity : ThemedActivity() {
                     val subView = IflyUi.muted(this@SstpLiteActivity, sub, 13f).apply { tag = sub }
                     subViews[e.id] = subView
                     addView(subView)
-                })
-                // 右侧测速按钮
-                addView(IflyUi.pillButton(this@SstpLiteActivity, "测速").apply {
-                    textSize = 13f
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, IflyUi.dp(this@SstpLiteActivity, 40))
-                        .apply { marginEnd = IflyUi.dp(this@SstpLiteActivity, 4) }
-                    setOnClickListener { testNodes(listOf(e.id), e.displayName()) }
                 })
                 addView(TextView(this@SstpLiteActivity).apply {
                     text = if (selected) "◉" else "○"; textSize = 24f
@@ -625,7 +666,7 @@ class SstpLiteActivity : ThemedActivity() {
     private fun paintRadios(box: LinearLayout, ids: List<Long>, selectedId: Long) {
         for (i in 0 until box.childCount) {
             val row = box.getChildAt(i) as? LinearLayout ?: continue
-            val radio = row.getChildAt(2) as? TextView ?: continue
+            val radio = row.getChildAt(1) as? TextView ?: continue
             val sel = ids.getOrNull(i) == selectedId
             radio.text = if (sel) "◉" else "○"
             radio.setTextColor(if (sel) IflyUi.BLUE else IflyUi.MUTED)
