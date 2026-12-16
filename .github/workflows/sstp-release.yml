@@ -125,7 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           VER=$(sed -n 's/^VERSION_NAME=//p' nb4a.properties | tr -d '\r[:space:]')
-          TAG="iflybox-$VER"
+          TAG="Energy-$VER"
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" app/build/outputs/apk/oss/release/*.apk \
             --title "Energy $VER" --notes "Energy $VER arm64/armeabi-v7a/x86_64"

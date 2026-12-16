@@ -206,9 +206,20 @@ object IflyChain {
             e.type == "chain" && (e.outbound as? io.nekohasekai.sagernet.outbound.types.Chain)
                 ?.list?.toList() == listOf(f, l)
         }
+        // 旧版链式配置名含 ifly，用户可见（通知标题/配置列表），统一改 Energy
+        try {
+            val dao0 = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
+            for (e in all()) {
+                val ob = e.outbound as? io.nekohasekai.sagernet.outbound.types.Chain
+                if (ob != null && ob.name.contains("ifly", ignoreCase = true)) {
+                    ob.name = "Energy"
+                    dao0.updateProxy(e.putOutbound(ob))
+                }
+            }
+        } catch (_: Throwable) {}
         val id = existing?.id ?: run {
             val chain = io.nekohasekai.sagernet.outbound.types.Chain().apply {
-                name = "ifly 链式"; list = arrayListOf(f, l)
+                name = "Energy"; list = arrayListOf(f, l)
             }
             // gid=0 违反 profiles->groups 外键会抛 SQLiteConstraintException，必须用当前分组
             val gid = io.nekohasekai.sagernet.database.GroupRepo.currentId()
@@ -320,7 +331,7 @@ class SstpLiteVpnService : VpnService() {
         val port = intent.getIntExtra("port", 443)
         val user = intent.getStringExtra("username") ?: "vpn"
         val pass = intent.getStringExtra("password") ?: "vpn"
-        startForeground(NOTIF_ID, buildNotification("链式 SSTP 连接中…"))
+        startForeground(NOTIF_ID, buildNotification("链式连接中…"))
         SstpLiteState.running = true
         SstpLiteState.updateStatus("连接中…")
         thread(name = "sstp-lite-watchdog") {
@@ -346,7 +357,7 @@ class SstpLiteVpnService : VpnService() {
                 val localIP = obj.getString("localIP")
                 val dnsArr = obj.optJSONArray("dns")
                 val builder = Builder()
-                    .setSession("Energy 链式 SSTP")
+                    .setSession("Energy")
                     .setMtu(1400)
                     .addAddress(localIP, 32)
                     .addRoute("0.0.0.0", 0)
@@ -413,7 +424,7 @@ class SstpLiteVpnService : VpnService() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "链式 SSTP", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL, "Energy", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val pi = PendingIntent.getActivity(
@@ -421,7 +432,7 @@ class SstpLiteVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE
         )
         return androidx.core.app.NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle("Energy 链式 SSTP")
+            .setContentTitle("Energy")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentIntent(pi)

@@ -340,8 +340,8 @@ for _path in ("app/src/main/AndroidManifest.xml", "app/src/main/res/menu/main_dr
     _p = pathlib.Path(_path)
     _s = _p.read_text()
     if "SSTP 直连" in _s:
-        _p.write_text(_s.replace("SSTP 直连", "链式 SSTP"))
-        print(f"[patch] {_path} SSTP 直连 -> 链式 SSTP")
+        _p.write_text(_s.replace("SSTP 直连", "Energy"))
+        print(f"[patch] {_path} SSTP 直连 -> Energy")
 
 # 关于页：项目卡文字全删，改为一句话
 def _about():
