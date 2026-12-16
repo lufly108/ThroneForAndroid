@@ -40,7 +40,7 @@ object IflyUi {
         Theme("奶油橙", "#FFF7ED", "#FFFFFF", "#F97316", "#431407", "#B07A4A", "#FFEDD5", "#FFEDD5", "#FDBA74", "#F97316"),
         Theme("薄荷绿", "#ECFDF5", "#FFFFFF", "#10B981", "#022C22", "#5F7A6E", "#D1FAE5", "#D1FAE5", "#6EE7B7", "#059669"),
         Theme("葡萄紫", "#F5F3FF", "#FFFFFF", "#8B5CF6", "#2E1065", "#7C6FA0", "#EDE9FE", "#EDE9FE", "#C4B5FD", "#7C3AED"),
-        Theme("樱花粉", "#FFF5F7", "#FFFFFF", "#EC4899", "#500724", "#A06B7E", "#FCE7F3", "#FCE7F3", "#F9A8D4", "#EC4899"),
+        Theme("粉白红", "#F6ECEC", "#FFF9F9", "#F93A3A", "#2B1B1B", "#8A7373", "#F3E2E2", "#F6E7E7", "#FF5A4E", "#F92D2D"),
         Theme("深空黑", "#0B1120", "#1E293B", "#38BDF8", "#F1F5F9", "#94A3B8", "#334155", "#1E3A5F", "#38BDF8", "#6366F1"),
     )
     var BG = Color.parseColor(THEMES[0].bg)
@@ -54,8 +54,12 @@ object IflyUi {
     var GRAD_B = Color.parseColor(THEMES[0].gradB)
 
     fun load(ctx: Context) {
-        val i = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
-            .getInt("theme", 0).coerceIn(THEMES.indices)
+        val prefs = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+        // 2.2.0 照 FlClash 参考图：一次性切到粉白红（之后尊重用户在主题卡的选择）
+        if (!prefs.getBoolean("theme_v220", false)) {
+            prefs.edit().putBoolean("theme_v220", true).putInt("theme", 4).apply()
+        }
+        val i = prefs.getInt("theme", 4).coerceIn(THEMES.indices)
         val t = THEMES[i]
         BG = Color.parseColor(t.bg); CARD = Color.parseColor(t.card)
         BLUE = Color.parseColor(t.accent); TEXT = Color.parseColor(t.text)
@@ -83,7 +87,7 @@ object IflyUi {
     }
 
     fun themeIndex(ctx: Context) = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
-        .getInt("theme", 0).coerceIn(THEMES.indices)
+        .getInt("theme", 4).coerceIn(THEMES.indices)
 
     fun dp(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
@@ -102,7 +106,7 @@ object IflyUi {
 
     fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(CARD, 26, ctx).apply { setStroke(dp(ctx, 1), CHIP) }
+        background = rounded(CARD, 32, ctx).apply { setStroke(dp(ctx, 1), CHIP) }
         elevation = dp(ctx, 2).toFloat()
         setPadding(dp(ctx, 18), dp(ctx, 16), dp(ctx, 18), dp(ctx, 16))
         layoutParams = LinearLayout.LayoutParams(
@@ -147,13 +151,13 @@ object IflyUi {
 
     /** B 电源环连接按钮（矢量，尺寸适中）。 */
     fun bigRoundButton(ctx: Context) = ImageButton(ctx).apply {
-        setImageResource(R.drawable.ic_ifly_power)
+        setImageResource(R.drawable.ic_ifly_play)
         setColorFilter(Color.WHITE)
         background = gradient(999, ctx)
         elevation = dp(ctx, 6).toFloat()
-        setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 16))
+        setPadding(dp(ctx, 28), dp(ctx, 28), dp(ctx, 28), dp(ctx, 28))
         scaleType = ImageView.ScaleType.FIT_CENTER
-        layoutParams = LinearLayout.LayoutParams(dp(ctx, 72), dp(ctx, 72))
+        layoutParams = LinearLayout.LayoutParams(dp(ctx, 96), dp(ctx, 96))
         stateListAnimator = null
         isLongClickable = false
         setOnLongClickListener { true }
@@ -327,7 +331,7 @@ object IflyUi {
 
     /** 浮动胶囊底栏：仪表盘 / 链式 / 配置 / 工具，选中胶囊横向滑动。 */
     fun bottomNav(activity: Activity, selected: Int, selfFinish: Boolean = false): FrameLayout {
-        val labels = listOf("仪表盘", "链式", "配置", "工具")
+        val labels = listOf("仪表盘", "代理", "配置", "工具")
         val icons = listOf(
             R.drawable.ic_ifly_grid, R.drawable.ic_ifly_global,
             R.drawable.ic_ifly_doc, R.drawable.ic_ifly_briefcase
@@ -447,7 +451,7 @@ object IflyUi {
 
     /** 壳固定底栏（2.2.0）：胶囊随 Pager 滚动同步，返回 paint(position, offset)。 */
     fun shellNav(activity: Activity, onSelect: (Int) -> Unit): Pair<FrameLayout, (Int, Float) -> Unit> {
-        val labels = listOf("仪表盘", "链式", "配置", "工具")
+        val labels = listOf("仪表盘", "代理", "配置", "工具")
         val icons = listOf(
             R.drawable.ic_ifly_grid, R.drawable.ic_ifly_global,
             R.drawable.ic_ifly_doc, R.drawable.ic_ifly_briefcase
@@ -648,12 +652,12 @@ object IflyUi {
     fun powerWithRing(ctx: Context, btn: ImageButton): FrameLayout {
         val ring = IflyRingView(ctx)
         val frame = FrameLayout(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 92), dp(ctx, 92))
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 118), dp(ctx, 118))
             tag = ring
         }
         ring.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        btn.layoutParams = FrameLayout.LayoutParams(dp(ctx, 72), dp(ctx, 72)).apply {
+        btn.layoutParams = FrameLayout.LayoutParams(dp(ctx, 96), dp(ctx, 96)).apply {
             gravity = Gravity.CENTER
         }
         frame.addView(ring)
@@ -1019,6 +1023,8 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
     private val downHistory = ArrayDeque<Float>()
     private var inRefresh = false
     private lateinit var notesView: IflyWaveBarsView
+    private lateinit var scrollView: ScrollView
+    private lateinit var themeCardView: View
     private val handler = Handler(Looper.getMainLooper())
     private var lastUp = 0L
     private var lastDown = 0L
@@ -1040,7 +1046,7 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
             orientation = LinearLayout.VERTICAL
             background = IflyUi.pageBackground()
         }
-        val scroll = ScrollView(this).apply {
+        val scroll = ScrollView(this).apply { scrollView = this
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
@@ -1050,15 +1056,34 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
             setPadding(IflyUi.dp(this@IflyHomePage, 16), IflyUi.dp(this@IflyHomePage, 44),
                 IflyUi.dp(this@IflyHomePage, 16), IflyUi.dp(this@IflyHomePage, 8))
         }
-        content.addView(TextView(this).apply {
-            text = "Energy"
-            textSize = 30f
-            setTextColor(IflyUi.TEXT)
-            typeface = Typeface.DEFAULT_BOLD
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = IflyUi.dp(this@IflyHomePage, 16) }
+        }
+        headRow.addView(TextView(this).apply {
+            text = "仪表盘"; textSize = 32f; setTextColor(IflyUi.TEXT)
+            typeface = Typeface.DEFAULT_BOLD; includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        content.addView(IflyUi.muted(this, "仪表盘", 14f).apply {
-            setPadding(0, IflyUi.dp(this@IflyHomePage, 2), 0, IflyUi.dp(this@IflyHomePage, 14))
+        headRow.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_ifly_edit); setColorFilter(IflyUi.TEXT)
+            background = IflyUi.rounded(IflyUi.CARD, 999, this@IflyHomePage)
+            elevation = IflyUi.dp(this@IflyHomePage, 2).toFloat()
+            setPadding(IflyUi.dp(this@IflyHomePage, 14), IflyUi.dp(this@IflyHomePage, 14),
+                IflyUi.dp(this@IflyHomePage, 14), IflyUi.dp(this@IflyHomePage, 14))
+            layoutParams = LinearLayout.LayoutParams(
+                IflyUi.dp(this@IflyHomePage, 52), IflyUi.dp(this@IflyHomePage, 52))
+            contentDescription = "编辑"
+            setOnClickListener {
+                if (::themeCardView.isInitialized) {
+                    scrollView.smoothScrollTo(0, themeCardView.top)
+                    Toast.makeText(this@IflyHomePage, "在下方主题卡切换配色", Toast.LENGTH_SHORT).show()
+                }
+            }
         })
+        content.addView(headRow)
 
         // 模式切换：链式 / 单节点（电源按当前模式启动）
         val segRow = LinearLayout(this).apply {
@@ -1103,10 +1128,13 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
                 IflyUi.dp(this@IflyHomePage, 20), IflyUi.dp(this@IflyHomePage, 20)
             ).apply { marginEnd = IflyUi.dp(this@IflyHomePage, 8) }
         })
-        statusRow.addView(IflyUi.title(this, "状态").apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        statusChip = IflyUi.chip(this, "未运行").apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; width = IflyUi.dp(this@IflyHomePage, 112); gravity = Gravity.CENTER }
+        statusRow.addView(IflyUi.title(this, "状态", 18f))
+        statusChip = IflyUi.chip(this, "未运行").apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = IflyUi.dp(this@IflyHomePage, 10) }
+        }
         statusRow.addView(statusChip)
         statusCard.addView(statusRow)
 
@@ -1218,7 +1246,7 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
         fun speedBox(label: String, isUp: Boolean): Triple<LinearLayout, TextView, TextView> {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = IflyUi.rounded(IflyUi.LIGHT, 20, this@IflyHomePage)
+                background = IflyUi.rounded(IflyUi.LIGHT, 26, this@IflyHomePage)
                 setPadding(IflyUi.dp(this@IflyHomePage, 16), IflyUi.dp(this@IflyHomePage, 14),
                     IflyUi.dp(this@IflyHomePage, 16), IflyUi.dp(this@IflyHomePage, 14))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -1274,30 +1302,28 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
         outboundCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_global, "出站模式"))
         val outboundRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = IflyUi.rounded(IflyUi.CHIP, 999, this@IflyHomePage)
-            setPadding(IflyUi.dp(this@IflyHomePage, 4), IflyUi.dp(this@IflyHomePage, 4),
-                IflyUi.dp(this@IflyHomePage, 4), IflyUi.dp(this@IflyHomePage, 4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = IflyUi.dp(this@IflyHomePage, 12) }
+            ).apply { topMargin = IflyUi.dp(this@IflyHomePage, 14) }
         }
         val outboundIcons = listOf(R.drawable.ic_ifly_rule, R.drawable.ic_ifly_global, R.drawable.ic_ifly_direct)
         IflyOutbound.LABELS.forEachIndexed { i, label ->
             val btn = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(0, IflyUi.dp(this@IflyHomePage, 10), 0, IflyUi.dp(this@IflyHomePage, 10))
+                setPadding(0, IflyUi.dp(this@IflyHomePage, 14), 0, IflyUi.dp(this@IflyHomePage, 14))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { if (i < 2) marginEnd = IflyUi.dp(this@IflyHomePage, 10) }
                 setOnClickListener { switchOutbound(i) }
             }
             btn.addView(ImageView(this).apply {
                 setImageResource(outboundIcons[i])
                 layoutParams = LinearLayout.LayoutParams(
-                    IflyUi.dp(this@IflyHomePage, 18), IflyUi.dp(this@IflyHomePage, 18)
-                ).apply { marginEnd = IflyUi.dp(this@IflyHomePage, 6) }
+                    IflyUi.dp(this@IflyHomePage, 24), IflyUi.dp(this@IflyHomePage, 24)
+                ).apply { bottomMargin = IflyUi.dp(this@IflyHomePage, 6) }
             })
             btn.addView(TextView(this).apply {
-                text = label; textSize = 15f; includeFontPadding = false
+                text = label; textSize = 16f; includeFontPadding = false
             })
             outboundBtns.add(btn)
             outboundRow.addView(btn)
@@ -1311,7 +1337,7 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
         paintOutbound()
 
         // 主题卡（六套配色可切换，持久化）
-        val themeCard = IflyUi.card(this)
+        val themeCard = IflyUi.card(this).also { themeCardView = it }
         themeCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_grid, "主题"))
         val themeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1352,7 +1378,22 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
 
         // 配置卡
         val configCard = IflyUi.card(this)
-        configCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_doc, "配置"))
+        val configHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        configHead.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_doc, "配置").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        configHead.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_refresh); setColorFilter(IflyUi.TEXT)
+            layoutParams = LinearLayout.LayoutParams(
+                IflyUi.dp(this@IflyHomePage, 22), IflyUi.dp(this@IflyHomePage, 22))
+                .apply { marginEnd = IflyUi.dp(this@IflyHomePage, 14) }
+        })
+        configHead.addView(TextView(this).apply {
+            text = "›"; textSize = 26f; setTextColor(IflyUi.MUTED); includeFontPadding = false
+        })
+        configCard.addView(configHead)
         configSummary = IflyUi.muted(this, "", 14f).apply {
             setPadding(0, IflyUi.dp(this@IflyHomePage, 8), 0, 0)
         }
@@ -1369,7 +1410,7 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
         val mode = IflyOutbound.currentMode()
         outboundBtns.forEachIndexed { i, btn ->
             val sel = i == mode
-            btn.background = if (sel) IflyUi.gradient(999, this) else null
+            btn.background = if (sel) IflyUi.gradient(28, this) else IflyUi.rounded(IflyUi.LIGHT, 28, this)
             val icon = btn.getChildAt(0) as? ImageView
             val label = btn.getChildAt(1) as? TextView
             icon?.setColorFilter(if (sel) Color.WHITE else IflyUi.MUTED)
@@ -1512,6 +1553,9 @@ class IflyHomePage(activity: Activity) : IflyPage(activity) {
         val state = io.nekohasekai.sagernet.database.DataStore.serviceState
         val running = SstpLiteState.running
         val runMode = if (state.started) IflyChain.actualMode() else mode
+        try { bigBtn.setImageResource(
+            if (state.connected || state.started || SstpLiteState.running)
+                R.drawable.ic_ifly_pause else R.drawable.ic_ifly_play) } catch (_: Throwable) {}
         IflyUi.setTextIfChanged(statusChip, when {
             state.started && System.currentTimeMillis() < IflyChain.switchingUntil ->
                 if (runMode == 1) "切换到 Energy…" else "切换到链式…"
@@ -1659,7 +1703,7 @@ class IflyConfigPage(activity: Activity) : IflyPage(activity) {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
         head.addView(TextView(this).apply {
-            text = "配置"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
+            text = "配置"; textSize = 32f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(IflyUi.TEXT)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -1673,6 +1717,12 @@ class IflyConfigPage(activity: Activity) : IflyPage(activity) {
             setImageResource(R.drawable.ic_ifly_refresh); setColorFilter(IflyUi.TEXT)
             layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigPage, 24), IflyUi.dp(this@IflyConfigPage, 24))
             setOnClickListener { updateSubscription() }
+        })
+        pill.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_sort); setColorFilter(IflyUi.TEXT)
+            layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigPage, 24), IflyUi.dp(this@IflyConfigPage, 24))
+                .apply { marginStart = IflyUi.dp(this@IflyConfigPage, 18) }
+            setOnClickListener { sortByLatency() }
         })
         head.addView(pill)
         head.addView(ImageView(this).apply {
@@ -1825,10 +1875,41 @@ class IflyConfigPage(activity: Activity) : IflyPage(activity) {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = IflyUi.dp(this@IflyConfigPage, 8); bottomMargin = 0 }
         }
-        val expire = if (meta.expire > 0) " · 到期 " + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-            .format(java.util.Date(meta.expire * 1000)) else ""
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        topRow.addView(TextView(this).apply {
+            text = g.displayName(); textSize = 20f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(IflyUi.TEXT); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        if (meta.expire > 0) topRow.addView(TextView(this).apply {
+            text = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(java.util.Date(meta.expire * 1000))
+            textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(IflyUi.BLUE)
+            background = IflyUi.rounded(IflyUi.CHIP, 999, this@IflyConfigPage)
+            setPadding(IflyUi.dp(this@IflyConfigPage, 10), IflyUi.dp(this@IflyConfigPage, 4),
+                IflyUi.dp(this@IflyConfigPage, 10), IflyUi.dp(this@IflyConfigPage, 4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = IflyUi.dp(this@IflyConfigPage, 10) }
+        })
+        topRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        })
+        topRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_check); setColorFilter(Color.WHITE)
+            background = IflyUi.rounded(IflyUi.BLUE, 999, this@IflyConfigPage)
+            setPadding(IflyUi.dp(this@IflyConfigPage, 7), IflyUi.dp(this@IflyConfigPage, 7),
+                IflyUi.dp(this@IflyConfigPage, 7), IflyUi.dp(this@IflyConfigPage, 7))
+            layoutParams = LinearLayout.LayoutParams(
+                IflyUi.dp(this@IflyConfigPage, 34), IflyUi.dp(this@IflyConfigPage, 34))
+        })
+        card.addView(topRow)
         card.addView(IflyUi.muted(this,
-            "${IflyUi.formatBytes(used)} / ${IflyUi.formatBytes(meta.total)} · $pct%$expire", 14f))
+            "${IflyUi.formatBytes(used)} / ${IflyUi.formatBytes(meta.total)} · $pct% 已用", 14f).apply {
+            setPadding(0, IflyUi.dp(this@IflyConfigPage, 6), 0, 0)
+        })
         val barBg = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             background = IflyUi.rounded(IflyUi.CHIP, 999, this@IflyConfigPage)
@@ -1886,7 +1967,7 @@ class IflyConfigPage(activity: Activity) : IflyPage(activity) {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     addView(TextView(this@IflyConfigPage).apply {
-                        text = (if (e.id == selected) "✓ " else "") + e.displayName()
+                        text = e.displayName()
                         textSize = 16f; maxLines = 1
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setTextColor(IflyUi.TEXT)
@@ -1899,6 +1980,15 @@ class IflyConfigPage(activity: Activity) : IflyPage(activity) {
                 row.addView(TextView(this).apply {
                     text = latencyText(e.latency); textSize = 15f
                     setTextColor(if (e.latency > 0) IflyUi.BLUE else IflyUi.MUTED)
+                })
+                if (e.id == selected) row.addView(ImageView(this).apply {
+                    setImageResource(R.drawable.ic_ifly_check); setColorFilter(Color.WHITE)
+                    background = IflyUi.rounded(IflyUi.BLUE, 999, this@IflyConfigPage)
+                    setPadding(IflyUi.dp(this@IflyConfigPage, 6), IflyUi.dp(this@IflyConfigPage, 6),
+                        IflyUi.dp(this@IflyConfigPage, 6), IflyUi.dp(this@IflyConfigPage, 6))
+                    layoutParams = LinearLayout.LayoutParams(
+                        IflyUi.dp(this@IflyConfigPage, 30), IflyUi.dp(this@IflyConfigPage, 30)
+                    ).apply { marginStart = IflyUi.dp(this@IflyConfigPage, 10) }
                 })
                 listBox.addView(row)
             }
@@ -2287,43 +2377,78 @@ class IflyToolsPage(activity: Activity) : IflyPage(activity) {
                 IflyUi.dp(this@IflyToolsPage, 16), IflyUi.dp(this@IflyToolsPage, 8))
         }
         content.addView(TextView(this).apply {
-            text = "工具"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(IflyUi.TEXT)
+            text = "工具"; textSize = 32f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(IflyUi.TEXT); includeFontPadding = false
             setPadding(0, 0, 0, IflyUi.dp(this@IflyToolsPage, 16))
         })
-        // 原侧边栏全部融合到工具页
-        val entries = listOf(
-            Triple("分组", "订阅分组管理", "group"),
-            Triple("路由", "国内直连 · 国外代理", "route"),
-            Triple("设置", "DNS · 通用", "settings"),
-            Triple("日志", "连接日志", "logcat"),
-            Triple("实时图表", "流量曲线", "live_graphs"),
-            Triple("sing-box 仪表板", "核心状态", "traffic"),
-            Triple("工具", "备份 · 导入导出", "backup"),
-            Triple("关于", "版本信息", "about"),
-            Triple("免责声明", "使用须知", "disclaimer"),
+        // 照参考图分组卡：请求类 / 设置 / 其他（条目为现有真实功能，不做假入口）
+        val groups = listOf(
+            null to listOf(
+                Triple("日志", "连接日志", "logcat"),
+                Triple("实时图表", "流量曲线", "live_graphs"),
+                Triple("sing-box 仪表板", "核心状态", "traffic"),
+            ),
+            "设置" to listOf(
+                Triple("分组", "订阅分组管理", "group"),
+                Triple("路由", "国内直连 · 国外代理", "route"),
+                Triple("设置", "DNS · 通用", "settings"),
+                Triple("备份与恢复", "备份 · 导入导出", "backup"),
+            ),
+            "其他" to listOf(
+                Triple("关于", "版本信息", "about"),
+                Triple("免责声明", "使用须知", "disclaimer"),
+            ),
         )
-        for ((name, sub, nav) in entries) {
+        val icons = mapOf(
+            "logcat" to R.drawable.ic_ifly_pulse, "live_graphs" to R.drawable.ic_ifly_pulse,
+            "traffic" to R.drawable.ic_ifly_global, "group" to R.drawable.ic_ifly_grid,
+            "route" to R.drawable.ic_ifly_direct, "settings" to R.drawable.ic_ifly_tools,
+            "backup" to R.drawable.ic_ifly_doc, "about" to R.drawable.ic_ifly_config,
+            "disclaimer" to R.drawable.ic_ifly_edit,
+        )
+        for ((groupName, entries) in groups) {
+            if (groupName != null) content.addView(TextView(this).apply {
+                text = groupName; textSize = 18f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(IflyUi.TEXT)
+                setPadding(IflyUi.dp(this@IflyToolsPage, 6), IflyUi.dp(this@IflyToolsPage, 8),
+                    0, IflyUi.dp(this@IflyToolsPage, 12))
+            })
             val card = IflyUi.card(this)
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            }
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                addView(IflyUi.title(this@IflyToolsPage, name, 18f))
-                addView(IflyUi.muted(this@IflyToolsPage, sub, 14f).apply {
-                    setPadding(0, IflyUi.dp(this@IflyToolsPage, 4), 0, 0)
+            entries.forEachIndexed { idx, (name, sub, nav) ->
+                if (idx > 0) card.addView(View(this).apply {
+                    setBackgroundColor(IflyUi.CHIP)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyToolsPage, 1)
+                    ).apply { marginStart = IflyUi.dp(this@IflyToolsPage, 52) }
                 })
-            })
-            row.addView(TextView(this).apply {
-                text = "›"; textSize = 28f; setTextColor(IflyUi.MUTED)
-            })
-            card.addView(row)
-            card.setOnClickListener {
-                if (nav == "disclaimer") {
-                    startActivity(Intent(this, IflyDisclaimerActivity::class.java))
-                } else IflyUi.openMain(hostActivity, nav)
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, IflyUi.dp(this@IflyToolsPage, 14), 0, IflyUi.dp(this@IflyToolsPage, 14))
+                    setOnClickListener {
+                        if (nav == "disclaimer") {
+                            startActivity(Intent(this@IflyToolsPage, IflyDisclaimerActivity::class.java))
+                        } else IflyUi.openMain(hostActivity, nav)
+                    }
+                }
+                row.addView(ImageView(this).apply {
+                    setImageResource(icons[nav] ?: R.drawable.ic_ifly_tools)
+                    setColorFilter(IflyUi.TEXT)
+                    layoutParams = LinearLayout.LayoutParams(
+                        IflyUi.dp(this@IflyToolsPage, 26), IflyUi.dp(this@IflyToolsPage, 26)
+                    ).apply { marginEnd = IflyUi.dp(this@IflyToolsPage, 18) }
+                })
+                row.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(IflyUi.title(this@IflyToolsPage, name, 18f))
+                    addView(IflyUi.muted(this@IflyToolsPage, sub, 13f).apply {
+                        setPadding(0, IflyUi.dp(this@IflyToolsPage, 3), 0, 0)
+                    })
+                })
+                row.addView(TextView(this).apply {
+                    text = "›"; textSize = 26f; setTextColor(IflyUi.MUTED); includeFontPadding = false
+                })
+                card.addView(row)
             }
             content.addView(card)
         }

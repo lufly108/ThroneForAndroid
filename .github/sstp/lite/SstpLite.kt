@@ -746,6 +746,7 @@ class SstpLitePage(activity: Activity) : IflyPage(activity) {
     private lateinit var landBox: LinearLayout
     private var lastSig = ""
     private var wasTesting = false
+    private var nodeFilter = ""
     private val ticker = object : Runnable {
         override fun run() { syncLists(); refreshStatus(); handler.postDelayed(this, 1000) }
     }
@@ -777,22 +778,22 @@ class SstpLitePage(activity: Activity) : IflyPage(activity) {
     private fun renderLists() {
         subViews.clear()
         frontBox.removeAllViews(); landBox.removeAllViews()
-        val fronts = sortedNodes(IflyChain.fronts())
+        val fronts = sortedNodes(IflyChain.fronts()).filter { nodeFilter.isEmpty() || it.displayName().contains(nodeFilter, true) }
         if (fronts.isEmpty()) frontBox.addView(IflyUi.muted(this, "没有前置节点，到配置页导入订阅").apply {
             setPadding(0, IflyUi.dp(this@SstpLitePage, 10), 0, 0)
         })
         for (e in fronts) {
-            frontBox.addView(nodeRow(e, e.displayType(), e.id == IflyChain.frontId(this)) {
+            frontBox.addView(nodeRow(e, e.displayType(), "Selector", e.id == IflyChain.frontId(this)) {
                 IflyChain.prefs(this).edit().putLong("chain_front", e.id).apply()
                 syncLists(force = true)
             })
         }
-        val landings = sortedNodes(IflyChain.landings())
+        val landings = sortedNodes(IflyChain.landings()).filter { nodeFilter.isEmpty() || it.displayName().contains(nodeFilter, true) }
         if (landings.isEmpty()) landBox.addView(IflyUi.muted(this, "没有 SSTP 节点，点下方导入").apply {
             setPadding(0, IflyUi.dp(this@SstpLitePage, 10), 0, 0)
         })
         for (e in landings) {
-            landBox.addView(nodeRow(e, e.displayAddress().ifEmpty { "SSTP" },
+            landBox.addView(nodeRow(e, e.displayAddress().ifEmpty { "SSTP" }, "URLTest",
                 e.id == IflyChain.landingId(this)) {
                 IflyChain.prefs(this).edit().putLong("chain_landing", e.id).apply()
                 syncLists(force = true)
@@ -820,30 +821,59 @@ class SstpLitePage(activity: Activity) : IflyPage(activity) {
     }
 
     private fun nodeRow(e: io.nekohasekai.sagernet.database.ProxyEntity, sub: String,
-                selected: Boolean, action: () -> Unit): LinearLayout =
+                kind: String, selected: Boolean, action: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, IflyUi.dp(this@SstpLitePage, 10), 0, IflyUi.dp(this@SstpLitePage, 10))
+            background = IflyUi.rounded(IflyUi.LIGHT, 26, this@SstpLitePage)
+            setPadding(IflyUi.dp(this@SstpLitePage, 14), IflyUi.dp(this@SstpLitePage, 12),
+                IflyUi.dp(this@SstpLitePage, 14), IflyUi.dp(this@SstpLitePage, 12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = IflyUi.dp(this@SstpLitePage, 10) }
             setOnClickListener { action() }
+            addView(android.widget.ImageView(this@SstpLitePage).apply {
+                setImageResource(if (kind == "Selector")
+                    io.nekohasekai.sagernet.R.drawable.ic_ifly_global
+                    else io.nekohasekai.sagernet.R.drawable.ic_ifly_pulse)
+                setColorFilter(IflyUi.BLUE)
+                background = IflyUi.rounded(IflyUi.CARD, 18, this@SstpLitePage)
+                setPadding(IflyUi.dp(this@SstpLitePage, 12), IflyUi.dp(this@SstpLitePage, 12),
+                    IflyUi.dp(this@SstpLitePage, 12), IflyUi.dp(this@SstpLitePage, 12))
+                layoutParams = LinearLayout.LayoutParams(
+                    IflyUi.dp(this@SstpLitePage, 52), IflyUi.dp(this@SstpLitePage, 52)
+                ).apply { marginEnd = IflyUi.dp(this@SstpLitePage, 12) }
+            })
             addView(LinearLayout(this@SstpLitePage).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 addView(TextView(this@SstpLitePage).apply {
-                    text = e.displayName(); textSize = 16f; maxLines = 1
+                    text = e.displayName(); textSize = 17f; maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTextColor(IflyUi.TEXT)
+                    setTextColor(IflyUi.TEXT); typeface = Typeface.DEFAULT_BOLD
                 })
-                val subView = IflyUi.muted(this@SstpLitePage, sub, 13f).apply { tag = sub }
+                val subView = IflyUi.muted(this@SstpLitePage, sub, 13f).apply { tag = sub; maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END }
                 subViews[e.id] = subView
                 addView(subView)
             })
             addView(TextView(this@SstpLitePage).apply {
-                text = if (selected) "◉" else "○"; textSize = 24f
-                gravity = android.view.Gravity.CENTER; includeFontPadding = false
-                setTextColor(if (selected) IflyUi.BLUE else IflyUi.MUTED)
+                text = kind; textSize = 14f; setTextColor(IflyUi.MUTED)
                 layoutParams = LinearLayout.LayoutParams(
-                    IflyUi.dp(this@SstpLitePage, 40), IflyUi.dp(this@SstpLitePage, 40))
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = IflyUi.dp(this@SstpLitePage, 8) }
+            })
+            addView(android.widget.ImageView(this@SstpLitePage).apply {
+                setImageResource(if (selected)
+                    io.nekohasekai.sagernet.R.drawable.ic_ifly_check
+                    else io.nekohasekai.sagernet.R.drawable.ic_ifly_chevron_down)
+                setColorFilter(if (selected) android.graphics.Color.WHITE else IflyUi.TEXT)
+                background = IflyUi.rounded(
+                    if (selected) IflyUi.BLUE else IflyUi.CHIP, 999, this@SstpLitePage)
+                setPadding(IflyUi.dp(this@SstpLitePage, 8), IflyUi.dp(this@SstpLitePage, 8),
+                    IflyUi.dp(this@SstpLitePage, 8), IflyUi.dp(this@SstpLitePage, 8))
+                layoutParams = LinearLayout.LayoutParams(
+                    IflyUi.dp(this@SstpLitePage, 38), IflyUi.dp(this@SstpLitePage, 38))
             })
         }
 
@@ -858,13 +888,52 @@ class SstpLitePage(activity: Activity) : IflyPage(activity) {
             setPadding(IflyUi.dp(this@SstpLitePage, 16), IflyUi.dp(this@SstpLitePage, 44),
                 IflyUi.dp(this@SstpLitePage, 16), IflyUi.dp(this@SstpLitePage, 8))
         }
-        content.addView(TextView(this).apply {
-            text = "Energy"; textSize = 26f; setTextColor(IflyUi.TEXT)
-            typeface = Typeface.DEFAULT_BOLD
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = IflyUi.dp(this@SstpLitePage, 16) }
+        }
+        headRow.addView(TextView(this).apply {
+            text = "代理"; textSize = 32f; setTextColor(IflyUi.TEXT)
+            typeface = Typeface.DEFAULT_BOLD; includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        content.addView(IflyUi.muted(this, "前置送达，SSTP 出口").apply {
-            setPadding(0, IflyUi.dp(this@SstpLitePage, 4), 0, IflyUi.dp(this@SstpLitePage, 14))
+        fun circleBtn(icon: Int, desc: String, click: () -> Unit) =
+            android.widget.ImageButton(this).apply {
+                setImageResource(icon); setColorFilter(IflyUi.TEXT)
+                background = IflyUi.rounded(IflyUi.CARD, 999, this@SstpLitePage)
+                elevation = IflyUi.dp(this@SstpLitePage, 2).toFloat()
+                setPadding(IflyUi.dp(this@SstpLitePage, 14), IflyUi.dp(this@SstpLitePage, 14),
+                    IflyUi.dp(this@SstpLitePage, 14), IflyUi.dp(this@SstpLitePage, 14))
+                layoutParams = LinearLayout.LayoutParams(
+                    IflyUi.dp(this@SstpLitePage, 52), IflyUi.dp(this@SstpLitePage, 52)
+                ).apply { marginStart = IflyUi.dp(this@SstpLitePage, 10) }
+                contentDescription = desc
+                setOnClickListener { click() }
+            }
+        headRow.addView(circleBtn(io.nekohasekai.sagernet.R.drawable.ic_ifly_search, "搜索") {
+            val input = EditText(hostActivity).apply {
+                hint = "节点名关键词（留空显示全部）"; setText(nodeFilter); setSingleLine()
+            }
+            AlertDialog.Builder(hostActivity).setTitle("搜索节点").setView(input)
+                .setPositiveButton("搜索") { _, _ ->
+                    nodeFilter = input.text.toString().trim(); syncLists(force = true)
+                }
+                .setNegativeButton("取消", null).show()
         })
+        headRow.addView(circleBtn(io.nekohasekai.sagernet.R.drawable.ic_ifly_more, "更多") {
+            AlertDialog.Builder(hostActivity).setTitle("代理")
+                .setItems(arrayOf("前置全部测速", "SSTP 全部测速", "导入节点", "订阅更新")) { _, i ->
+                    when (i) {
+                        0 -> testNodes(IflyChain.fronts().map { it.id }, "前置节点")
+                        1 -> testNodes(IflyChain.landings().map { it.id }, "SSTP 落地节点")
+                        2 -> showImport()
+                        3 -> IflyUi.goPage(hostActivity, 1, 2)
+                    }
+                }.show()
+        })
+        content.addView(headRow)
 
         // 状态卡 + 电源
         val statusCard = IflyUi.card(this)
@@ -995,6 +1064,8 @@ class SstpLitePage(activity: Activity) : IflyPage(activity) {
             else -> "未连接"
         }
         if (::powerFrame.isInitialized) IflyUi.setRingActive(powerFrame, st.connected || st.started)
+        try { bigBtn.setImageResource(
+            if (st.connected || st.started) io.nekohasekai.sagernet.R.drawable.ic_ifly_pause else io.nekohasekai.sagernet.R.drawable.ic_ifly_play) } catch (_: Throwable) {}
     }
 
     private fun showImport() {
