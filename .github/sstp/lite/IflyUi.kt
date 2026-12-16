@@ -461,12 +461,12 @@ class IflyHomeActivity : ThemedActivity() {
                 IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 8))
         }
         content.addView(TextView(this).apply {
-            text = "仪表盘"
+            text = "Energy"
             textSize = 30f
             setTextColor(IflyUi.TEXT)
             typeface = Typeface.DEFAULT_BOLD
         })
-        content.addView(IflyUi.muted(this, "Energy", 14f).apply {
+        content.addView(IflyUi.muted(this, "仪表盘", 14f).apply {
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 2), 0, IflyUi.dp(this@IflyHomeActivity, 14))
         })
 
