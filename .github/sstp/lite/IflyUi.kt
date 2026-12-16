@@ -96,8 +96,8 @@ object IflyUi {
         cornerRadius = dp(ctx, radiusDp).toFloat()
     }
 
-    fun pageBackground() = GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(BG, LIGHT, BG))
+    /** 四页底图（2.1.22）：主题渐变 + 隐约禅石圆纹/圆相笔触，颜色随六主题，低透明不抢文字。 */
+    fun pageBackground(): android.graphics.drawable.Drawable = IflyBgDrawable(BG, LIGHT, GRAD_A, GRAD_B)
 
     fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
@@ -620,6 +620,66 @@ object IflyUi {
         b < 1024L * 1024 * 1024 -> String.format("%.2f MB", b / 1048576.0)
         else -> String.format("%.2f GB", b / 1073741824.0)
     }
+}
+
+
+/** 底图：渐变 + 禅石同心圆纹 + 圆相弧 + 柔和色块，全部低透明，文字可读。 */
+class IflyBgDrawable(
+    private val bg: Int, private val light: Int,
+    private val gradA: Int, private val gradB: Int
+) : android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val w = b.width().toFloat(); val h = b.height().toFloat()
+        if (w <= 0 || h <= 0) return
+        // 主题渐变底
+        paint.style = Paint.Style.FILL
+        paint.shader = android.graphics.LinearGradient(
+            0f, 0f, w * 0.35f, h,
+            intArrayOf(bg, light, bg), floatArrayOf(0f, 0.45f, 1f),
+            android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(b, paint)
+        paint.shader = null
+        // 柔和色块（右上/左下）
+        paint.color = gradA; paint.alpha = 26
+        canvas.drawCircle(w * 1.02f, h * 0.06f, w * 0.52f, paint)
+        paint.color = gradB; paint.alpha = 18
+        canvas.drawCircle(-w * 0.18f, h * 0.92f, w * 0.55f, paint)
+        // 禅石同心圆纹（中上部，隐约）
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        val cx = w * 0.82f; val cy = h * 0.20f
+        for (i in 0 until 6) {
+            paint.color = gradB
+            paint.alpha = 30 - i * 3
+            paint.strokeWidth = w * 0.006f
+            canvas.drawCircle(cx, cy, w * (0.10f + i * 0.055f), paint)
+        }
+        // 圆相弧（左上，粗笔触缺口）
+        paint.color = gradA; paint.alpha = 34
+        paint.strokeWidth = w * 0.045f
+        val r = w * 0.30f
+        canvas.drawArc(android.graphics.RectF(-r * 0.55f, -r * 0.75f, r * 1.45f, r * 1.25f),
+            25f, 300f, false, paint)
+        // 小石子弧（右下）
+        paint.style = Paint.Style.FILL
+        val sx = w * 0.78f; val sy = h * 0.86f
+        for (i in 0 until 5) {
+            val a = Math.toRadians(150.0 + i * 38.0)
+            paint.color = if (i % 2 == 0) gradB else gradA
+            paint.alpha = 36
+            canvas.drawCircle(
+                sx + (w * 0.20f * kotlin.math.cos(a)).toFloat(),
+                sy + (w * 0.20f * kotlin.math.sin(a)).toFloat(),
+                w * (0.020f + i * 0.003f), paint)
+        }
+        paint.alpha = 255
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
 }
 
 /** 仪表盘首页。 */
@@ -1284,7 +1344,8 @@ class IflyConfigActivity : ThemedActivity() {
                     IflyUi.setTextIfChanged(btn, "全部测速")
                 }
             }
-            if (wasTesting && !st.running && st.total > 0 && !IflyTest.copying) {
+            if (wasTesting && !st.running && st.total > 0 && !IflyTest.copying &&
+                st.kind == io.nekohasekai.sagernet.bg.test.TestSpec.KIND_URL) {
                 wasTesting = false
                 sortByLatency(silent = true)
             } else if (st.running) wasTesting = true
@@ -1356,7 +1417,7 @@ class IflyConfigActivity : ThemedActivity() {
         content.addView(trafficBox)
         renderTraffic()
 
-        // 操作栏：全部测速 / 连接最快 / 删除不可用（测完自动排序，无手动排序按钮）
+        // 操作栏：全部测速 / 速度测试 / 连接最快 / 删除不可用（测完自动排序，无手动排序按钮）
         val actRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, IflyUi.dp(this@IflyConfigActivity, 10))
@@ -1365,6 +1426,8 @@ class IflyConfigActivity : ThemedActivity() {
             val idx = actBtns.size
             val btn = IflyUi.pillButton(this, label, idx == actSelected).apply {
                 textSize = 13f
+                setPadding(IflyUi.dp(this@IflyConfigActivity, 4), 0,
+                    IflyUi.dp(this@IflyConfigActivity, 4), 0)
                 layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@IflyConfigActivity, 44), 1f)
                     .apply { marginEnd = IflyUi.dp(this@IflyConfigActivity, 6) }
                 setOnClickListener { actSelected = idx; paintActBtns(); action() }
@@ -1384,6 +1447,7 @@ class IflyConfigActivity : ThemedActivity() {
                     Toast.LENGTH_SHORT).show()
             }
         }
+        actBtn("速度测试") { showSpeedTest() }
         actBtn("连接最快") { connectFastest() }
         actBtn("删除不可用") { deleteUnavailable() }
         content.addView(actRow)
@@ -1619,6 +1683,144 @@ class IflyConfigActivity : ThemedActivity() {
                 renderNodes()
             }
         }.start()
+    }
+
+
+    /** 速度测试（2.1.22）：当前分组全部节点跑上游 KIND_SPEED，面板仿上游速度测试页，
+     *  SSTP 节点经 IflyTest 走前置链式、结果写回。 */
+    private fun showSpeedTest() {
+        val list = members()
+        if (list.isEmpty()) {
+            Toast.makeText(this, "这个分组没有节点", Toast.LENGTH_SHORT).show(); return
+        }
+        val st0 = try { io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value } catch (_: Throwable) { null }
+        if (st0?.running == true) {
+            Toast.makeText(this, "测速中 ${st0.done}/${st0.total}，等它测完", Toast.LENGTH_SHORT).show(); return
+        }
+        val groupName = try {
+            io.nekohasekai.sagernet.database.GroupRepo.get(currentGid())?.displayName() ?: ""
+        } catch (_: Throwable) { "" }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("速度测试")
+            .setMessage("对「$groupName」${list.size} 个节点逐个测下载/上传速度，会消耗较多流量，继续？")
+            .setPositiveButton("开始") { _, _ -> startSpeedPanel(list.map { it.id }, groupName) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun startSpeedPanel(ids: List<Long>, groupName: String) {
+        val msg = IflyTest.start(this, ids, "速度测试",
+            io.nekohasekai.sagernet.bg.test.TestSpec.KIND_SPEED, currentGid())
+        if (msg.contains("没有") || msg.contains("没启动") || msg.contains("等它")) {
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); return
+        }
+        val pad = IflyUi.dp(this, 20)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, IflyUi.dp(this@IflyConfigActivity, 8), pad, 0)
+        }
+        val progressText = IflyUi.muted(this, "0 / ${ids.size}", 14f)
+        val barBg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = IflyUi.rounded(IflyUi.CHIP, 999, this@IflyConfigActivity)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyConfigActivity, 8)
+            ).apply { topMargin = IflyUi.dp(this@IflyConfigActivity, 10) }
+        }
+        val barFill = View(this).apply {
+            background = IflyUi.rounded(IflyUi.BLUE, 999, this@IflyConfigActivity)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.01f)
+        }
+        val barRest = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.99f)
+        }
+        barBg.addView(barFill); barBg.addView(barRest)
+        val counts = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, IflyUi.dp(this@IflyConfigActivity, 14), 0, 0)
+        }
+        fun countCol(label: String, color: Int): TextView {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val num = TextView(this).apply {
+                text = "0"; textSize = 30f; setTextColor(color)
+            }
+            col.addView(num)
+            col.addView(IflyUi.muted(this, label, 13f))
+            counts.addView(col)
+            return num
+        }
+        val okNum = countCol("可用", Color.parseColor("#22A06B"))
+        val failNum = countCol("失败", Color.parseColor("#D64545"))
+        val waitNum = countCol("等待中", IflyUi.TEXT)
+        val liveName = TextView(this).apply {
+            textSize = 17f; setTextColor(IflyUi.TEXT); typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, IflyUi.dp(this@IflyConfigActivity, 16), 0, 0)
+        }
+        val liveStage = IflyUi.muted(this, "正在寻找服务器", 14f)
+        val liveSpeed = IflyUi.muted(this, "", 14f).apply {
+            setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, 0)
+        }
+        val rankText = IflyUi.muted(this, "", 13f).apply {
+            setPadding(0, IflyUi.dp(this@IflyConfigActivity, 12), 0, 0)
+        }
+        box.addView(progressText); box.addView(barBg); box.addView(counts)
+        box.addView(liveName); box.addView(liveStage)
+        box.addView(liveSpeed); box.addView(rankText)
+        fun fmtBps(bps: Double): String = when {
+            bps >= 1_000_000 -> String.format("%.2f Mbps", bps / 1_000_000)
+            bps >= 1_000 -> String.format("%.0f Kbps", bps / 1_000)
+            else -> String.format("%.0f bps", bps)
+        }
+        var dismissed = false
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("速度测试 · $groupName")
+            .setView(box)
+            .setNegativeButton("停止") { _, _ ->
+                try { io.nekohasekai.sagernet.ui.test.TestSessionClient.stop() } catch (_: Throwable) {}
+            }
+            .setPositiveButton("关闭", null)
+            .create()
+        dialog.setOnDismissListener { dismissed = true }
+        dialog.show()
+        val poll = object : Runnable {
+            override fun run() {
+                if (dismissed) return
+                try {
+                    val st = io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value
+                    val elapsed = if (st.startedAt > 0)
+                        ((if (st.running) System.currentTimeMillis() else st.finishedAt) - st.startedAt) / 1000 else 0
+                    progressText.text = "${st.done} / ${st.total} · ${elapsed / 60}:${String.format("%02d", elapsed % 60)}"
+                    val frac = if (st.total > 0) st.done.toFloat() / st.total else 0f
+                    (barFill.layoutParams as LinearLayout.LayoutParams).weight = frac.coerceAtLeast(0.01f)
+                    (barRest.layoutParams as LinearLayout.LayoutParams).weight = (1f - frac).coerceAtLeast(0.01f)
+                    barBg.requestLayout()
+                    okNum.text = "${st.ok}"; failNum.text = "${st.failed}"
+                    waitNum.text = "${st.pending}"
+                    val live = st.speed
+                    if (live != null) {
+                        liveName.text = live.name
+                        liveStage.text = live.stage.ifEmpty { "测速中" } +
+                            if (live.server.isNotEmpty()) " · ${live.server}" else ""
+                        liveSpeed.text = "↓ ${fmtBps(live.dlBps)} · ${IflyUi.formatBytes(live.dlBytes)}" +
+                            "    ↑ ${fmtBps(live.ulBps)} · ${IflyUi.formatBytes(live.ulBytes)}"
+                    } else if (!st.running && st.total > 0) {
+                        liveName.text = if (st.cancelled) "已停止" else "测试完成"
+                        liveStage.text = "可用 ${st.ok} · 失败 ${st.failed}"
+                        liveSpeed.text = ""
+                    }
+                    if (st.ranking.isNotEmpty()) {
+                        rankText.text = "最快：\n" + st.ranking.take(5).joinToString("\n") {
+                            "${it.name}  ↓${it.dlSpeed} ↑${it.ulSpeed}"
+                        }
+                    }
+                } catch (_: Throwable) {}
+                handler.postDelayed(this, 500)
+            }
+        }
+        handler.post(poll)
     }
 
     private fun deleteUnavailable() {
@@ -2155,14 +2357,16 @@ object IflyOutbound {
                     rule("广告拦截", block) {
                         rule_set = mutableListOf("geosite-category-ads-all"); no_drop = true
                     },
-                    rule("AI服务代理", proxy) {
+                    rule("AI/Muse白名单代理", proxy) {
                         domain_suffix = mutableListOf(
                             "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com",
                             "anthropic.com", "claude.ai", "gemini.google.com",
                             "aistudio.google.com", "ai.google.dev", "perplexity.ai",
                             "copilot.microsoft.com", "cursor.com", "midjourney.com", "poe.com",
                             "character.ai", "x.ai", "grok.com", "mistral.ai", "cohere.com",
-                            "elevenlabs.io", "huggingface.co")
+                            "elevenlabs.io", "huggingface.co",
+                            // Muse 白名单（2.1.22）：排在国外 UDP443 阻断之前，QUIC 放行走代理
+                            "muse.ai", "meta.ai", "meta.com", "facebook.com", "fbcdn.net")
                     },
                     rule("国内域名QUIC放行", direct) {
                         network = "udp"; port = mutableListOf("443")
@@ -2212,6 +2416,9 @@ object IflyOutbound {
         // 2.1.19 分流导入：只原地重写规则档案（mode 0）为老板 15 条规则并默认生效，
         // 全局/直连档案不动；迁移后尊重用户后续修改，不再覆盖。
         val migrate19 = !prefs.getBoolean("outbound_params_v19", false)
+        // 2.1.22 Muse 白名单：只原地重写规则档案一次（AI 名单加 muse/meta 域名），
+        // 之后尊重用户后续修改，不再覆盖。
+        val migrate22 = !prefs.getBoolean("outbound_params_v22", false)
         val existing = io.nekohasekai.sagernet.database.RouteManager.usable()
         for (mode in 0..2) {
             val found = existing.firstOrNull { it.name == NAMES[mode] }
@@ -2220,6 +2427,8 @@ object IflyOutbound {
                 migrate -> io.nekohasekai.sagernet.database.RouteManager.save(
                     profile(mode).apply { id = found.id })
                 migrate19 && mode == 0 -> io.nekohasekai.sagernet.database.RouteManager.save(
+                    profile(mode).apply { id = found.id })
+                migrate22 && mode == 0 -> io.nekohasekai.sagernet.database.RouteManager.save(
                     profile(mode).apply { id = found.id })
                 else -> found.id
             }
@@ -2246,6 +2455,15 @@ object IflyOutbound {
             prefs.edit().putBoolean("outbound_params_v19", true).apply()
             // 当前就是规则模式且服务运行中：重连使新分流立即生效；
             // 在全局/直连/自定义时不强行切换模式。
+            try {
+                if (currentMode() == 0 &&
+                    io.nekohasekai.sagernet.database.DataStore.serviceState.started) {
+                    io.nekohasekai.sagernet.SagerNet.reloadService()
+                }
+            } catch (_: Throwable) {}
+        }
+        if (migrate22) {
+            prefs.edit().putBoolean("outbound_params_v22", true).apply()
             try {
                 if (currentMode() == 0 &&
                     io.nekohasekai.sagernet.database.DataStore.serviceState.started) {

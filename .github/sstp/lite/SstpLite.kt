@@ -388,23 +388,112 @@ object IflyChain {
     } catch (e: Throwable) {
         "连接失败: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
     }
+    /**
+     * 按分组选节点（2.1.22）：多分组顶部标签切换，单分组直接列节点不显示标签，
+     * 默认分组不显示（除非只有它有节点，否则节点会选不到）。组内按延迟排序。
+     */
     fun pick(ctx: android.content.Context, title: String, items: List<io.nekohasekai.sagernet.database.ProxyEntity>,
              key: String, done: (Long) -> Unit) {
         if (items.isEmpty()) { Toast.makeText(ctx, "没有可选节点，先到配置页导入", Toast.LENGTH_SHORT).show(); return }
-        // 按测速结果排序：已测通的在前（延迟升序），超时靠后，未测最后；显示测速结果
-        val sorted = items.sortedWith(compareBy(
-            { if (it.latency > 0) 0 else if (it.latency < 0) 1 else 2 },
-            { if (it.latency > 0) it.latency else Int.MAX_VALUE }))
-        AlertDialog.Builder(ctx).setTitle(title + "（按延迟排序）")
-            .setItems(sorted.map {
-                it.displayName() + when {
-                    it.latency > 0 -> "  ·  ${it.latency} ms"
-                    it.latency < 0 -> "  ·  超时"
-                    else -> "  ·  未测速"
-                }
-            }.toTypedArray()) { _, i ->
-                prefs(ctx).edit().putLong(key, sorted[i].id).apply(); done(sorted[i].id)
-            }.show()
+        fun sorted(list: List<io.nekohasekai.sagernet.database.ProxyEntity>) =
+            list.sortedWith(compareBy(
+                { if (it.latency > 0) 0 else if (it.latency < 0) 1 else 2 },
+                { if (it.latency > 0) it.latency else Int.MAX_VALUE },
+                { it.userOrder }))
+        val groups = try {
+            io.nekohasekai.sagernet.database.GroupRepo.all()
+        } catch (_: Throwable) { emptyList() }
+        val byGroup = items.groupBy { it.groupId }
+        fun isDefault(g: io.nekohasekai.sagernet.database.ProxyGroup) =
+            g.name.isBlank() || g.displayName() in listOf("默认", "Default")
+        var visible = groups.filter { byGroup[it.id]?.isNotEmpty() == true && !isDefault(it) }
+        if (visible.isEmpty()) visible = groups.filter { byGroup[it.id]?.isNotEmpty() == true }
+        // 分组表读不到时退回全量单列，不让选节点失效
+        val tabs: List<Pair<String, List<io.nekohasekai.sagernet.database.ProxyEntity>>> =
+            if (visible.isEmpty()) listOf("" to sorted(items))
+            else visible.map { it.displayName() to sorted(byGroup[it.id] ?: emptyList()) }
+        val selectedId = prefs(ctx).getLong(key, -1)
+        var current = tabs.indexOfFirst { tab -> tab.second.any { it.id == selectedId } }
+            .coerceAtLeast(0)
+        val pad = IflyUi.dp(ctx, 20)
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, IflyUi.dp(ctx, 6), pad, 0)
+        }
+        val tabRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        if (tabs.size > 1) {
+            val tabScroll = android.widget.HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                setPadding(0, 0, 0, IflyUi.dp(ctx, 8))
+            }
+            tabScroll.addView(tabRow)
+            box.addView(tabScroll)
+        }
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(ctx, 420))
+        }
+        scroll.addView(listBox)
+        box.addView(scroll)
+        lateinit var dialog: AlertDialog
+        fun render() {
+            tabRow.removeAllViews()
+            if (tabs.size > 1) tabs.forEachIndexed { i, tab ->
+                val sel = i == current
+                tabRow.addView(TextView(ctx).apply {
+                    text = tab.first; textSize = 15f
+                    if (sel) typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(if (sel) android.graphics.Color.WHITE else IflyUi.TEXT)
+                    background = IflyUi.rounded(if (sel) IflyUi.BLUE else IflyUi.CHIP, 999, ctx)
+                    setPadding(IflyUi.dp(ctx, 18), IflyUi.dp(ctx, 9),
+                        IflyUi.dp(ctx, 18), IflyUi.dp(ctx, 9))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = IflyUi.dp(ctx, 8) }
+                    setOnClickListener { current = i; render() }
+                })
+            }
+            listBox.removeAllViews()
+            for (e in tabs[current].second) {
+                val sel = e.id == selectedId
+                listBox.addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, IflyUi.dp(ctx, 12), 0, IflyUi.dp(ctx, 12))
+                    setOnClickListener {
+                        prefs(ctx).edit().putLong(key, e.id).apply()
+                        dialog.dismiss(); done(e.id)
+                    }
+                    addView(TextView(ctx).apply {
+                        text = (if (sel) "✓ " else "") + e.displayName()
+                        textSize = 16f; maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        if (sel) typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(IflyUi.TEXT)
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    addView(TextView(ctx).apply {
+                        text = when {
+                            e.latency > 0 -> "${e.latency} ms"
+                            e.latency < 0 -> "超时"
+                            else -> "未测速"
+                        }
+                        textSize = 14f
+                        setTextColor(if (e.latency > 0) IflyUi.BLUE else IflyUi.MUTED)
+                    })
+                })
+            }
+        }
+        dialog = AlertDialog.Builder(ctx)
+            .setTitle(title + "（按延迟排序）")
+            .setView(box)
+            .setNegativeButton("取消", null)
+            .create()
+        render()
+        dialog.show()
     }
 }
 
@@ -419,7 +508,9 @@ object IflyTest {
         private set
 
     /** 返回提示文字。ids 可混排（前置/SSTP/链式），SSTP 自动走前置。 */
-    fun start(ctx: android.content.Context, ids: List<Long>, label: String): String {
+    fun start(ctx: android.content.Context, ids: List<Long>, label: String,
+              kind: Int = io.nekohasekai.sagernet.bg.test.TestSpec.KIND_URL,
+              groupId: Long = 0L): String {
         val st = try { io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value } catch (_: Throwable) { null }
         if (st?.running == true) return "测速中 ${st.done}/${st.total}，等它测完"
         val entities = IflyChain.all().filter { it.id in ids }
@@ -447,8 +538,7 @@ object IflyTest {
         }
         IflyChain.invalidate()
         val ok = try {
-            io.nekohasekai.sagernet.ui.test.TestSessionClient.startProfiles(
-                io.nekohasekai.sagernet.bg.test.TestSpec.KIND_URL, testIds)
+            io.nekohasekai.sagernet.ui.test.TestSessionClient.startProfiles(kind, testIds, groupId)
         } catch (_: Throwable) { false }
         if (!ok) {
             cleanup(mapping)
@@ -466,8 +556,13 @@ object IflyTest {
             for ((tempId, sstpId) in mapping) {
                 val temp = all[tempId] ?: continue
                 val target = all[sstpId] ?: continue
-                if (temp.latency != 0 && (target.latency != temp.latency || target.testError != temp.testError)) {
-                    target.recordLatency(temp.latency)
+                val latChanged = temp.latency != 0 &&
+                    (target.latency != temp.latency || target.testError != temp.testError)
+                val speedChanged = temp.dlSpeed != null &&
+                    (target.dlSpeed != temp.dlSpeed || target.ulSpeed != temp.ulSpeed)
+                if (latChanged || speedChanged) {
+                    if (temp.latency != 0) target.recordLatency(temp.latency)
+                    if (speedChanged) { target.dlSpeed = temp.dlSpeed; target.ulSpeed = temp.ulSpeed }
                     target.testError = temp.testError
                     target.testCountry = temp.testCountry
                     dao.updateProxy(target)
