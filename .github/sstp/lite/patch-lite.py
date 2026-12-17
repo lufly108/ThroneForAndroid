@@ -347,36 +347,62 @@ for _path in ("app/src/main/AndroidManifest.xml", "app/src/main/res/menu/main_dr
 def _about():
     pp = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt")
     ss = pp.read_text()
-    if "没有动态的日子" in ss:
-        print("[patch] AboutFragment 已有新文案，跳过")
-        return
-    import re
-    pat = re.compile(
-        r"                \.addCard\(\n"
-        r"                    MaterialAboutCard\.Builder\(\)\n"
-        r"                        \.outline\(true\)\n"
-        r"                        \.title\(R\.string\.project\)\n"
-        r".*?"
-        r"                        \.build\(\)\)\n"
-        r"                \.build\(\)\n",
-        re.S,
-    )
-    new = (
-        "                .addCard(\n"
-        "                    MaterialAboutCard.Builder()\n"
-        "                        .outline(true)\n"
-        "                        .addItem(\n"
-        "                            MaterialAboutActionItem.Builder()\n"
-        "                                .text(\"没有动态的日子 都在努力的做牛马。\")\n"
-        "                                .subText(\"By·琳皓\")\n"
-        "                                .build())\n"
-        "                        .build())\n"
-        "                .build()\n"
-    )
-    ss2, n = pat.subn(new, ss, count=1)
-    assert n == 1, "AboutFragment 项目卡没匹配到"
-    pp.write_text(ss2)
-    print("[patch] AboutFragment 项目文字已替换")
+    if "没有动态的日子" not in ss:
+        import re
+        pat = re.compile(
+            r"                \.addCard\(\n"
+            r"                    MaterialAboutCard\.Builder\(\)\n"
+            r"                        \.outline\(true\)\n"
+            r"                        \.title\(R\.string\.project\)\n"
+            r".*?"
+            r"                        \.build\(\)\)\n"
+            r"                \.build\(\)\n",
+            re.S,
+        )
+        new = (
+            "                .addCard(\n"
+            "                    MaterialAboutCard.Builder()\n"
+            "                        .outline(true)\n"
+            "                        .addItem(\n"
+            "                            MaterialAboutActionItem.Builder()\n"
+            "                                .text(\"没有动态的日子 都在努力的做牛马。\")\n"
+            "                                .subText(\"By·琳皓\")\n"
+            "                                .build())\n"
+            "                        .build())\n"
+            "                .build()\n"
+        )
+        ss2, n = pat.subn(new, ss, count=1)
+        assert n == 1, "AboutFragment 项目卡没匹配到"
+        pp.write_text(ss2)
+        print("[patch] AboutFragment 项目文字已替换")
+    # 2.1.39 By·琳皓右对齐（老板定版）：只改该 subText 的 gravity/宽度，保原字号颜色
+    if "energy_by_right_align" not in ss:
+        ss = pp.read_text()
+        ss = ss.replace("import android.view.ViewGroup\n", "import android.view.Gravity\nimport android.view.ViewGroup\nimport android.widget.TextView\n", 1)
+        anchor = "    class AboutContent : MaterialAboutFragment() {\n"
+        assert anchor in ss, "AboutContent 锚点没找到"
+        insert = anchor + """
+        // energy_by_right_align
+        override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+            super.onViewCreated(view, savedInstanceState)
+            fun walkLater() {
+                fun walk(v: View) {
+                    if (v is TextView && v.text?.toString() == "By·琳皓") {
+                        v.gravity = Gravity.END
+                        v.layoutParams = v.layoutParams.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
+                    }
+                    if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+                }
+                walk(view)
+            }
+            view.post { walkLater() }
+            view.postDelayed({ walkLater() }, 300)
+            view.postDelayed({ walkLater() }, 800)
+        }
+"""
+        ss = ss.replace(anchor, insert, 1)
+        pp.write_text(ss)
+        print("[patch] AboutFragment By·琳皓右对齐")
 _about()
 
 
