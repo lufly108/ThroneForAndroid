@@ -1630,36 +1630,64 @@ class IflyConfigActivity : ThemedActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT, IflyUi.dp(this@IflyConfigActivity, 44))
             contentDescription = "测速菜单"
             setOnClickListener {
-                android.widget.PopupMenu(this@IflyConfigActivity, this).apply {
-                    menu.add(0, 1, 0, "测速")
-                    menu.add(0, 2, 1, "速度测试")
-                    menu.add(0, 3, 2, "删除重复")
-                    setOnMenuItemClickListener { item ->
-                        when (item.itemId) {
-                            1 -> {
-                                val st = try { io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value } catch (_: Throwable) { null }
-                                if (st?.running == true) {
-                                    Toast.makeText(this@IflyConfigActivity,
-                                        "测速中 ${st.done}/${st.total}，等它测完", Toast.LENGTH_SHORT).show()
-                                } else if (members().isEmpty()) {
-                                    Toast.makeText(this@IflyConfigActivity,
-                                        "这个分组没有节点", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    // SSTP 走前置链式测速（直连被墙全超时），结果写回节点
-                                    Toast.makeText(this@IflyConfigActivity,
-                                        IflyTest.start(this@IflyConfigActivity,
-                                            members().map { it.id }, "全部节点"),
-                                        Toast.LENGTH_SHORT).show()
-                                }
-                                true
-                            }
-                            2 -> { showSpeedTest(); true }
-                            3 -> { deleteDuplicates(); true }
-                            else -> false
-                        }
-                    }
-                    show()
+                // 2.1.29 测速下拉菜单换圆角（老板定版）：自绘圆角 PopupWindow，
+                // 主题卡片底+20dp 圆角+描边，右对齐菜单按钮下方，动作不变
+                val anchor = this
+                val act = this@IflyConfigActivity
+                val popup = android.widget.PopupWindow(act)
+                val box = LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(IflyUi.dp(act, 6), IflyUi.dp(act, 6),
+                        IflyUi.dp(act, 6), IflyUi.dp(act, 6))
                 }
+                fun row(label: String, action: () -> Unit) {
+                    if (box.childCount > 0) box.addView(View(act).apply {
+                        setBackgroundColor(IflyUi.CHIP)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, 1
+                        ).apply {
+                            marginStart = IflyUi.dp(act, 12)
+                            marginEnd = IflyUi.dp(act, 12)
+                        }
+                    })
+                    box.addView(TextView(act).apply {
+                        text = label; textSize = 16f
+                        setTextColor(IflyUi.TEXT)
+                        gravity = Gravity.CENTER_VERTICAL
+                        minHeight = IflyUi.dp(act, 48)
+                        setPadding(IflyUi.dp(act, 14), 0, IflyUi.dp(act, 14), 0)
+                        contentDescription = label
+                        setOnClickListener { popup.dismiss(); action() }
+                    })
+                }
+                row("测速") {
+                    val st = try { io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value } catch (_: Throwable) { null }
+                    if (st?.running == true) {
+                        Toast.makeText(act,
+                            "测速中 ${st.done}/${st.total}，等它测完", Toast.LENGTH_SHORT).show()
+                    } else if (members().isEmpty()) {
+                        Toast.makeText(act, "这个分组没有节点", Toast.LENGTH_SHORT).show()
+                    } else {
+                        // SSTP 走前置链式测速（直连被墙全超时），结果写回节点
+                        Toast.makeText(act,
+                            IflyTest.start(act, members().map { it.id }, "全部节点"),
+                            Toast.LENGTH_SHORT).show()
+                    }
+                }
+                row("速度测试") { showSpeedTest() }
+                row("删除重复") { deleteDuplicates() }
+                val widthPx = IflyUi.dp(act, 184)
+                popup.contentView = box
+                popup.width = widthPx
+                popup.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                popup.isFocusable = true
+                popup.isOutsideTouchable = true
+                popup.elevation = IflyUi.dp(act, 12).toFloat()
+                popup.setBackgroundDrawable(
+                    IflyUi.rounded(IflyUi.CARD, 20, act).apply {
+                        setStroke(IflyUi.dp(act, 1), IflyUi.CHIP)
+                    })
+                popup.showAsDropDown(anchor, anchor.width - widthPx, IflyUi.dp(act, 6))
             }
         }
         actBtns.add(menuBtn)
