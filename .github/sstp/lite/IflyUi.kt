@@ -506,6 +506,8 @@ object IflyUi {
         activity.startActivity(Intent(activity, cls).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }, opts.toBundle())
+        @Suppress("DEPRECATION")
+        activity.overridePendingTransition(0, 0)
         noWindowTransition(activity)
     }
 
@@ -789,6 +791,8 @@ class IflyHomeActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
+        IflyUi.noWindowTransition(this)
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         connector = SstpLiteConnector(this)
@@ -1491,6 +1495,8 @@ class IflyConfigActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
+        IflyUi.noWindowTransition(this)
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         val root = LinearLayout(this).apply {
@@ -2278,6 +2284,8 @@ class IflyToolsActivity : ThemedActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
+        IflyUi.noWindowTransition(this)
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         val root = LinearLayout(this).apply {
@@ -2350,6 +2358,8 @@ class IflyGroupActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
+        IflyUi.noWindowTransition(this)
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         gid = intent.getLongExtra("gid", -1L)
@@ -2816,6 +2826,8 @@ object IflyNav {
 class IflyDisclaimerActivity : ThemedActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
+        IflyUi.noWindowTransition(this)
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         val root = LinearLayout(this).apply {

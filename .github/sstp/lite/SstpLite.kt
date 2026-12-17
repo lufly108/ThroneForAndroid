@@ -857,6 +857,8 @@ class SstpLiteActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
+        IflyUi.noWindowTransition(this)
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         connector = SstpLiteConnector(this)
