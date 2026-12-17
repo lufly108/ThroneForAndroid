@@ -789,6 +789,7 @@ class IflyHomeActivity : ThemedActivity() {
     private lateinit var nodeName: TextView
     private lateinit var nodeServer: TextView
     private lateinit var runtimeView: TextView
+    private lateinit var purityView: TextView
     private lateinit var upView: TextView
     private lateinit var downView: TextView
     private lateinit var upTotal: TextView
@@ -977,9 +978,24 @@ class IflyHomeActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         srvCol.addView(IflyUi.muted(this, "组织"))
-        nodeServer = IflyUi.title(this, "—", 15f)
+        nodeServer = IflyUi.title(this, "—", 15f).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        }
         srvCol.addView(nodeServer)
         infoRow.addView(srvCol)
+        // 出站纯净度（2.1.29 老板加）：按出口类型判——SSTP 落地是住宅志愿节点
+        // 显示住宅纯净，订阅单节点是机房出口显示一般；不编造第三方分数
+        val purityCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        purityCol.addView(IflyUi.muted(this, "出站纯净度"))
+        purityView = IflyUi.title(this, "—", 15f).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            contentDescription = "出站纯净度"
+        }
+        purityCol.addView(purityView)
+        infoRow.addView(purityCol)
         statusCard.addView(infoRow)
         frontPill = IflyUi.pillButton(this, "前置: " + IflyChain.nameOf(IflyChain.frontId(this))).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1374,6 +1390,17 @@ class IflyHomeActivity : ThemedActivity() {
         IflyUi.setTextIfChanged(nodeName, shown?.displayName() ?: liteNode?.name ?: "未选择节点")
         IflyUi.setTextIfChanged(nodeServer, shown?.displayAddress()?.ifEmpty { "—" }
             ?: liteNode?.let { "${it.host}:${it.port}" } ?: "—")
+        // 出站纯净度跟实际出口走：链式/SSTP 住宅纯净，单节点机房一般
+        val purity = when {
+            shown == null && liteNode == null -> "—" to IflyUi.TEXT
+            effectiveMode == 0 || shown?.type == "sstp" ->
+                "住宅 · 纯净" to Color.parseColor("#16A34A")
+            else -> "机房 · 一般" to Color.parseColor("#D97706")
+        }
+        if (::purityView.isInitialized) {
+            IflyUi.setTextIfChanged(purityView, purity.first)
+            purityView.setTextColor(purity.second)
+        }
         val state0 = io.nekohasekai.sagernet.database.DataStore.serviceState
         if (::notesView.isInitialized) {
             notesView.setActive(state0.connected || SstpLiteState.running)
