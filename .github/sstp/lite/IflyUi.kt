@@ -61,17 +61,21 @@ object IflyUi {
         MUTED = Color.parseColor(t.muted); CHIP = Color.parseColor(t.chip)
         LIGHT = Color.parseColor(t.light)
         GRAD_A = Color.parseColor(t.gradA); GRAD_B = Color.parseColor(t.gradB)
-        // 2.1.30 测试参数定版（老板图）：延迟测试超时 5000ms、并发 10。
+        // 2.1.37 测试超时改回 20000ms（老板实测：5000 太短，SSTP 链式
+        // 握手慢全超时，改回 20000 正常）；并发保持 10。
         // 覆盖安装会保留旧值，一次性迁移写入 DataStore 后不再覆盖老板改动。
         try {
             val prefs = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
-            if (!prefs.getBoolean("test_params_v30", false)) {
-                io.nekohasekai.sagernet.database.DataStore.urlTestTimeoutMs = 5000
+            if (!prefs.getBoolean("test_params_v37", false)) {
+                io.nekohasekai.sagernet.database.DataStore.urlTestTimeoutMs = 20000
                 io.nekohasekai.sagernet.database.DataStore.testConcurrent = 10
-                prefs.edit().putBoolean("test_params_v30", true).apply()
+                prefs.edit().putBoolean("test_params_v37", true).apply()
             }
-        } catch (e: Throwable) { log("testParamsV30", e) }
+        } catch (e: Throwable) { log("testParamsV37", e) }
     }
+
+    private val hookedRecyclers = java.util.WeakHashMap<View, Boolean>()
+    private val restyleScheduled = java.util.WeakHashMap<View, Boolean>()
 
     /** 2.1.30 设置/旧标签页主题统一（老板定版预览）：顶栏/底色/文字/图标/
      *  开关跟随当前 Energy 主题，不再蓝色顶栏白底。子页与列表行异步生成，
@@ -103,6 +107,11 @@ object IflyUi {
                         v.setCardBackgroundColor(CARD)
                         v.strokeColor = CHIP
                     }
+                    // 2.1.37 关于页白卡是普通 CardView（非 Material），
+                    // 旧版只染 MaterialCardView 漏了它，黑模式白卡不跟主题
+                    is androidx.cardview.widget.CardView -> {
+                        v.setCardBackgroundColor(CARD)
+                    }
                     is android.widget.EditText -> {
                         v.setTextColor(TEXT); v.setHintTextColor(MUTED)
                         try { v.backgroundTintList =
@@ -133,9 +142,51 @@ object IflyUi {
                     is ScrollView -> v.setBackgroundColor(BG)
                     is android.widget.ListView -> v.setBackgroundColor(BG)
                 }
+                // 2.1.37 其他浅色实底容器（非卡片控件）也跟主题卡色，
+                // 防黑模式残留白块；按钮/开关等控件不在此列
+                if (v is ViewGroup && v !is androidx.recyclerview.widget.RecyclerView &&
+                    v !is ScrollView && v !is android.widget.ListView &&
+                    v !is androidx.appcompat.widget.Toolbar &&
+                    v !is com.google.android.material.appbar.AppBarLayout) {
+                    try {
+                        val bgColor = when (val bg = v.background) {
+                            is android.graphics.drawable.ColorDrawable -> bg.color
+                            is GradientDrawable -> bg.color?.defaultColor
+                            else -> null
+                        }
+                        if (bgColor != null && Color.alpha(bgColor) > 200) {
+                            val lum = (0.299 * Color.red(bgColor) +
+                                0.587 * Color.green(bgColor) +
+                                0.114 * Color.blue(bgColor)) / 255.0
+                            if (lum > 0.85) v.background = rounded(CARD, 16, v.context)
+                        }
+                    } catch (_: Throwable) {}
+                }
+                // 2.1.37 底部行看不到字根因：设置列表滚动后新绑定的行
+                // 没被染色（黑字压黑底）。给 RecyclerView 挂子行挂载
+                // 监听，新行一挂上就按主题染色，每页只挂一次。
+                if (v is androidx.recyclerview.widget.RecyclerView &&
+                    !hookedRecyclers.containsKey(v)) {
+                    hookedRecyclers[v] = true
+                    v.addOnChildAttachStateChangeListener(
+                        object : androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener {
+                            override fun onChildViewAttachedToWindow(child: View) {
+                                child.post { try { load(child.context); walk(child) } catch (_: Throwable) {} }
+                            }
+                            override fun onChildViewDetachedFromWindow(child: View) {}
+                        })
+                }
                 if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
             walk(root)
+            // 2.1.37 子页内容异步填充（关于页卡片/列表行晚于首刷出现），
+            // 延时补刷几次；每根只排一轮，防反复调用叠加
+            if (!restyleScheduled.containsKey(root)) {
+                restyleScheduled[root] = true
+                listOf(300L, 800L, 1500L).forEach { d ->
+                    root.postDelayed({ try { load(root.context); walk(root) } catch (_: Throwable) {} }, d)
+                }
+            }
         } catch (e: Throwable) { log("styleLegacyPage", e) }
     }
 
@@ -969,7 +1020,7 @@ class IflyHomeActivity : ThemedActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = IflyUi.dp(this@IflyHomeActivity, 14) }
         }
-        listOf("链式", "Energy").forEachIndexed { i, label ->
+        listOf("Energy" to 1, "链式" to 0).forEach { (label, i) -> // 2.1.37 老板定版：Energy 左、链式右，模式值不变
             val btn = TextView(this).apply {
                 text = label
                 textSize = 15f
@@ -1373,8 +1424,8 @@ class IflyHomeActivity : ThemedActivity() {
 
     private fun paintModeSeg() {
         val mode = IflyChain.connMode(this)
-        modeSegBtns.forEachIndexed { i, btn ->
-            val sel = i == mode
+        modeSegBtns.forEachIndexed { idx, btn ->
+            val sel = (if (idx == 0) 1 else 0) == mode // 2.1.37 左 Energy(1) 右链式(0)
             btn.background = if (sel) IflyUi.gradient(999, this) else null
             btn.setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
             btn.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
