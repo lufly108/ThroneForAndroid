@@ -1311,7 +1311,12 @@ class IflyHomeActivity : ThemedActivity() {
         val landing = IflyChain.all().firstOrNull { it.id == IflyChain.landingId(this) }
         val single = IflyChain.all().firstOrNull { it.id == IflyChain.singleId(this) }
         val liteNode = SstpLiteStore.selectedNode(this)
-        val shown = if (mode == 1) single else landing
+        // 2.1.26 出站图实时更新：运行中以实际选中配置为准（配置页选美国单节点
+        // 连接时偏好仍是链式，旧版按偏好显示日本落地）；未运行才看偏好模式
+        val stateEarly = io.nekohasekai.sagernet.database.DataStore.serviceState
+        val effectiveMode = if (stateEarly.started || stateEarly.connected)
+            IflyChain.actualMode() else mode
+        val shown = if (effectiveMode == 1) single else landing
         IflyUi.setTextIfChanged(nodeName, shown?.displayName() ?: liteNode?.name ?: "未选择节点")
         IflyUi.setTextIfChanged(nodeServer, shown?.displayAddress()?.ifEmpty { "—" }
             ?: liteNode?.let { "${it.host}:${it.port}" } ?: "—")
@@ -3124,31 +3129,38 @@ class IflyOutboundMapView(ctx: Context) : View(ctx) {
     private var exitCity: Triple<String, Double, Double> = cities[0]
     private var exitLabel = "日本"
     fun setExit(name: String, address: String) {
-        val n = (name + " " + address).uppercase()
+        // 2.1.26 国家解析防误判：两字母代码按词匹配（US 不误中 PLUS），
+        // 国旗 emoji 优先，中文名子串；解析不到不乱跳旧国家
+        val raw = name + " " + address
+        val n = raw.uppercase()
+        val tokens = n.split(Regex("[^A-Z]+")).filter { it.isNotEmpty() }.toSet()
+        fun has(vararg keys: String) = keys.any { k ->
+            if (k.length <= 2 && k.all { it in 'A'..'Z' }) k in tokens else k in n
+        }
         val hit = when {
-            listOf("JP", "JAPAN", "TOKYO", "OSAKA", "YOKOHAMA", "日本", "东京", "大阪").any { it in n } ->
-                Triple("日本", 35.7, 139.7)
-            listOf("KR", "KOREA", "SEOUL", "韩国", "首尔").any { it in n } ->
-                Triple("韩国", 37.6, 127.0)
-            listOf("HK", "HONG KONG", "香港").any { it in n } ->
-                Triple("香港", 22.3, 114.2)
-            listOf("TW", "TAIWAN", "TAIPEI", "台湾", "台北").any { it in n } ->
-                Triple("台湾", 25.0, 121.6)
-            listOf("SG", "SINGAPORE", "新加坡").any { it in n } ->
-                Triple("新加坡", 1.35, 103.8)
-            listOf("US", "USA", "AMERICA", "LOS ANGELES", "美国", "洛杉矶").any { it in n } ->
+            "🇺🇸" in raw || has("US", "USA", "AMERICA", "LOS ANGELES", "美国", "洛杉矶", "纽约", "NEW YORK") ->
                 Triple("美国", 34.1, -118.2)
-            listOf("DE", "GERMANY", "FRANKFURT", "德国", "法兰克福").any { it in n } ->
+            "🇯🇵" in raw || has("JP", "JAPAN", "TOKYO", "OSAKA", "YOKOHAMA", "日本", "东京", "大阪") ->
+                Triple("日本", 35.7, 139.7)
+            "🇰🇷" in raw || has("KR", "KOREA", "SEOUL", "韩国", "首尔") ->
+                Triple("韩国", 37.6, 127.0)
+            "🇭🇰" in raw || has("HK", "HONG KONG", "香港") ->
+                Triple("香港", 22.3, 114.2)
+            "🇹🇼" in raw || has("TW", "TAIWAN", "TAIPEI", "台湾", "台北") ->
+                Triple("台湾", 25.0, 121.6)
+            "🇸🇬" in raw || has("SG", "SINGAPORE", "新加坡") ->
+                Triple("新加坡", 1.35, 103.8)
+            "🇩🇪" in raw || has("DE", "GERMANY", "FRANKFURT", "德国", "法兰克福") ->
                 Triple("德国", 50.1, 8.7)
-            listOf("GB", "UK", "LONDON", "英国", "伦敦").any { it in n } ->
+            "🇬🇧" in raw || has("GB", "UK", "LONDON", "英国", "伦敦") ->
                 Triple("英国", 51.5, -0.1)
-            listOf("NL", "NETHERLANDS", "AMSTERDAM", "荷兰").any { it in n } ->
+            "🇳🇱" in raw || has("NL", "NETHERLANDS", "AMSTERDAM", "荷兰") ->
                 Triple("荷兰", 52.4, 4.9)
-            listOf("AU", "AUSTRALIA", "SYDNEY", "澳大利亚", "悉尼").any { it in n } ->
+            "🇦🇺" in raw || has("AU", "AUSTRALIA", "SYDNEY", "澳大利亚", "悉尼") ->
                 Triple("澳大利亚", -33.9, 151.2)
-            listOf("CA", "CANADA", "TORONTO", "加拿大").any { it in n } ->
+            "🇨🇦" in raw || has("CA", "CANADA", "TORONTO", "加拿大") ->
                 Triple("加拿大", 43.7, -79.4)
-            listOf("FR", "FRANCE", "PARIS", "法国", "巴黎").any { it in n } ->
+            "🇫🇷" in raw || has("FR", "FRANCE", "PARIS", "法国", "巴黎") ->
                 Triple("法国", 48.9, 2.4)
             else -> null
         }
