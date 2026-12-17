@@ -898,7 +898,7 @@ class SstpLiteActivity : ThemedActivity() {
         IflyUi.applyStatusBar(this)
         connector = SstpLiteConnector(this)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground()
+            orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground(context)
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

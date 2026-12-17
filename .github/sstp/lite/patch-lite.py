@@ -838,3 +838,16 @@ def _notif_stone():
                                  "R.drawable.ic_energy_stone"))
         print(f"[patch] {rel} 通知/磁贴图标 -> Energy 石")
 _notif_stone()
+
+
+# --- 2.1.39 背景图资源（老板定版预览 A 深海/B 禅石/C 极光）---
+def _backgrounds():
+    import shutil
+    dst_dir = pathlib.Path("app/src/main/res/drawable-nodpi")
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("energy_bg_a.jpg", "energy_bg_b.jpg", "energy_bg_c.jpg"):
+        src = pathlib.Path(".github/sstp/lite") / name
+        assert src.exists(), f"{name} 缺失"
+        shutil.copy(src, dst_dir / name)
+    print("[patch] 背景图 A/B/C 已落 drawable-nodpi")
+_backgrounds()
