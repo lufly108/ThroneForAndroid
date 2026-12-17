@@ -168,6 +168,7 @@ for f in pathlib.Path("app/src/main/res").rglob("*.xml"):
     t = f.read_text(errors="ignore")
     # 可见文字全换；URL 里的 /Throne、ThroneProj 不换（链接改了就断），
     # 一句话里既有 Throne 又有 URL 的（如 Throne always opens ... https://）照换词首
+    t = t.replace("\\nThrone", "\\nEnergy")  # 字符串里的 \n 转义后紧跟 Throne
     t2 = re.sub(r"(?<![/\w])Throne(?![A-Za-z])", "Energy", t)
     t2 = re.sub(r"(?<![/\w])THRONE(?![A-Z])", "ENERGY", t2)
     # 资源名/引用里的 throne 不动（@drawable/throne 等改了断引用），上面只换大写词首，
