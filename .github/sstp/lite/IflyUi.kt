@@ -965,7 +965,7 @@ class IflyHomeActivity : ThemedActivity() {
             }
         }
         statusCard.addView(singlePill)
-        content.addView(statusCard)
+        // 2.1.25 老板确认：出站图与连接卡对调，出站图在上、连接卡在下
 
         // 动态出站图（2.1.24 老板定版）：不要「出站」二字，图铺满整个卡片框
         val mapCard = IflyUi.card(this).apply {
@@ -986,6 +986,7 @@ class IflyHomeActivity : ThemedActivity() {
         }
         mapCard.addView(outboundMap)
         content.addView(mapCard)
+        content.addView(statusCard)
 
         // 网络速度双卡
         val speedCard = IflyUi.card(this)
