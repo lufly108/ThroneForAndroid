@@ -493,7 +493,7 @@ object IflyChain {
             .setNegativeButton("取消", null)
             .create()
         render()
-        dialog.show()
+        dialog.show(); IflyUi.styleDialog(dialog)
     }
 }
 
@@ -1050,6 +1050,6 @@ class SstpLiteActivity : ThemedActivity() {
                 syncLists(force = true)
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { IflyUi.styleDialog(it) }
     }
 }

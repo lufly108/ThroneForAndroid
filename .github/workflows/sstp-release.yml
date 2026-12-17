@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       core_ref:
-        description: "Throne 内核 commit（留空 = 用 nb4a.properties 的 THRONE_CORE_REF）"
+        description: "Energy 内核 commit（留空 = 用 nb4a.properties 的 THRONE_CORE_REF）"
         required: false
 concurrency:
   group: sstp-release
@@ -37,7 +37,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
 
-      - name: Fetch Throne core
+      - name: Fetch Energy core
         run: |
           set -euo pipefail
           REF="${{ inputs.core_ref }}"
@@ -62,7 +62,7 @@ jobs:
           go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      - name: Build ThroneCore AAR
+      - name: Build EnergyCore AAR
         working-directory: ${{ env.THRONE_DIR }}
         run: DEST="$GITHUB_WORKSPACE/app/libs" bash script/build_android.sh
 
@@ -115,7 +115,7 @@ jobs:
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Throne-SSTP
+          name: Energy
           path: app/build/outputs/apk/oss/release/*.apk
           if-no-files-found: error
 

@@ -147,13 +147,52 @@ import pathlib as _pl
 _nb = _pl.Path('nb4a.properties')
 if _nb.exists():
     _t = _nb.read_text()
-    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.26', _t)
-    _t = re.sub(r'VERSION_CODE=.*', 'VERSION_CODE=125', _t)
+    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.28', _t)
+    _t = re.sub(r'VERSION_CODE=.*', 'VERSION_CODE=127', _t)
     _nb.write_text(_t)
 s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)
 s = re.sub(r'(<string name="app_name_long"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)
 p.write_text(s)
 print("[patch] 应用名已改为 Energy")
+PYEOF
+
+
+# 2.1.28 Throne 全部替换 Energy（老板定版）：用户可见文字/图示全换。
+# 只动字符串资源与代码里的字符串字面量；包名 io.throneproj、仓库 URL、
+# Go 模块 ThroneCore、THRONE_* 构建标识是内部标识，改了会断构建，不动。
+python3 <<'PYEOF'
+import pathlib, re
+count = 0
+# 1) 所有语言 strings.xml + 菜单/快捷方式等 res xml 的可见文字
+for f in pathlib.Path("app/src/main/res").rglob("*.xml"):
+    t = f.read_text(errors="ignore")
+    # 含 URL 的行不换（仓库链接改了就断），其余可见文字全换
+    t2 = "\n".join(
+        line if "http" in line else line.replace("Throne", "Energy").replace("THRONE", "ENERGY")
+        for line in t.split("\n"))
+    # 资源名/引用里的 throne 不动（@drawable/throne 等改了断引用），上面只换大写词首，
+    # 但 @string/Throne 这类不存在；保险：还原引用形式
+    t2 = t2.replace("@drawable/Energy", "@drawable/throne").replace("@mipmap/Energy", "@mipmap/throne")
+    if t2 != t:
+        f.write_text(t2); count += 1; print(f"[patch] Throne->Energy {f}")
+# 2) 代码硬编码字符串字面量里的 Throne（跳过 URL/包名类字面量）
+for f in pathlib.Path("app/src/main/java").rglob("*.kt"):
+    t = f.read_text(errors="ignore")
+    def _sub(m):
+        lit = m.group(0)
+        if "://" in lit or "throneproj" in lit or "ThroneCore" in lit:
+            return lit
+        return lit.replace("Throne", "Energy")
+    t2 = re.sub(r'"[^"\n]*Throne[^"\n]*"', _sub, t)
+    if t2 != t:
+        f.write_text(t2); count += 1; print(f"[patch] Throne->Energy {f}")
+# 3) Manifest label
+mf = pathlib.Path("app/src/main/AndroidManifest.xml")
+t = mf.read_text()
+t2 = re.sub(r'android:label="[^"]*Throne[^"]*"', lambda m: m.group(0).replace("Throne", "Energy"), t)
+if t2 != t:
+    mf.write_text(t2); count += 1
+print(f"[patch] Throne->Energy 共改 {count} 个文件")
 PYEOF
 
 

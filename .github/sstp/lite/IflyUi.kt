@@ -194,6 +194,48 @@ object IflyUi {
         ).apply { marginEnd = dp(ctx, 8) }
     }
 
+    /** 2.1.28 弹窗跟随主题：默认弹窗白底，深空黑近白文字看不见节点。
+     *  窗口底=CARD 圆角，标题/消息/列表项/输入框/按钮文字跟随主题。show 后调用。 */
+    fun styleDialog(dialog: androidx.appcompat.app.AlertDialog) {
+        try {
+            val ctx = dialog.context
+            dialog.window?.setBackgroundDrawable(rounded(CARD, 24, ctx))
+            fun byName(name: String): TextView? {
+                val id = ctx.resources.getIdentifier(name, "id", ctx.packageName)
+                return if (id != 0) dialog.findViewById<TextView>(id) else null
+            }
+            byName("alertTitle")?.setTextColor(TEXT)
+            byName("message")?.setTextColor(TEXT)
+            listOf(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE,
+                androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE,
+                androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).forEach {
+                dialog.getButton(it)?.setTextColor(BLUE)
+            }
+            fun walk(v: View) {
+                if (v is android.widget.EditText) {
+                    v.setTextColor(TEXT); v.setHintTextColor(MUTED)
+                }
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            dialog.window?.decorView?.let { walk(it) }
+            val lv = dialog.listView
+            if (lv != null) {
+                fun paintItems() {
+                    for (i in 0 until lv.childCount) {
+                        (lv.getChildAt(i) as? TextView)?.setTextColor(TEXT)
+                    }
+                }
+                paintItems()
+                lv.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+                    override fun onScrollStateChanged(view: android.widget.AbsListView?, state: Int) {}
+                    override fun onScroll(view: android.widget.AbsListView?, first: Int, visible: Int, total: Int) {
+                        lv.post { paintItems() }
+                    }
+                })
+            }
+        } catch (e: Throwable) { log("styleDialog", e) }
+    }
+
     // ---- 底栏胶囊与页面转场同步（2.1.19，仿 FlClash 切换效果）----
     // 页面整页 100% 横向平移（anim/ifly_slide_*，300ms，fast_out_slow_in），
     // 胶囊用 FlClash Curves.easeOut(0,0,0.58,1) 同时长滑动，图标/文字颜色随进度渐变。
@@ -988,67 +1030,79 @@ class IflyHomeActivity : ThemedActivity() {
         content.addView(mapCard)
         content.addView(statusCard)
 
-        // 网络速度双卡
+        // 网络速度卡（2.1.28 老板定版预览）：深海极光底图 + 下载上/上传下，
+        // 粒子流叠加底图，文字白色保证底图上可读
         val speedCard = IflyUi.card(this)
         speedCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_pulse, "网络速度"))
-        val speedRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 12), 0, 0)
+        val speedPanel = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 12) }
         }
-        fun speedBox(label: String, isUp: Boolean): Triple<LinearLayout, TextView, TextView> {
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = IflyUi.rounded(IflyUi.LIGHT, 20, this@IflyHomeActivity)
-                setPadding(IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14),
-                    IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    .apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 6) }
+        speedPanel.addView(IflySpeedBgView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            contentDescription = "网络速度底图"
+        })
+        val speedRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14),
+                IflyUi.dp(this@IflyHomeActivity, 16), IflyUi.dp(this@IflyHomeActivity, 14))
+        }
+        fun speedRow(label: String, isUp: Boolean): Triple<LinearLayout, TextView, TextView> {
+            val accent = if (isUp) Color.parseColor("#F472B6") else Color.parseColor("#2DD4BF")
+            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val headRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             }
-            // 左边缘严格对齐：同一 padding、gravity START、无 font padding
-            box.addView(IflyUi.muted(this, label, 14f).apply {
-                gravity = Gravity.START
-                includeFontPadding = false
+            headRow.addView(TextView(this).apply {
+                text = label; textSize = 15f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(accent); includeFontPadding = false
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                )
+                    IflyUi.dp(this@IflyHomeActivity, 64), ViewGroup.LayoutParams.WRAP_CONTENT)
             })
             val rate = TextView(this).apply {
-                text = "0 B/s"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
-                setTextColor(IflyUi.TEXT)
-                gravity = Gravity.START
-                includeFontPadding = false
-                setPadding(0, IflyUi.dp(this@IflyHomeActivity, 6), 0, IflyUi.dp(this@IflyHomeActivity, 4))
+                text = "0 B/s"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE); includeFontPadding = false; maxLines = 1
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                )
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            box.addView(rate)
-            val total = IflyUi.muted(this, "累计 0 B", 12f).apply {
-                gravity = Gravity.START
-                includeFontPadding = false
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                )
+            headRow.addView(rate)
+            val total = TextView(this).apply {
+                text = "累计 0 B"; textSize = 12f
+                setTextColor(Color.parseColor("#CBD5E1")); includeFontPadding = false
+                gravity = Gravity.END
             }
-            box.addView(total)
-            // 2.1.26 上传下载粒子流（老板选定预览）：下载青/上传粉，振幅随速率
+            headRow.addView(total)
+            row.addView(headRow)
+            // 上传下载粒子流：下载青/上传粉，振幅随速率，2.1.28 粒子加粗
             val spark = IflyParticleFlowView(this@IflyHomeActivity).apply {
-                flowColor = if (isUp) android.graphics.Color.parseColor("#F472B6")
-                    else android.graphics.Color.parseColor("#2DD4BF")
+                flowColor = accent
                 contentDescription = if (isUp) "上传粒子流" else "下载粒子流"
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 44)
-                ).apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 8) }
+                ).apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 4) }
             }
             if (isUp) upSpark = spark else downSpark = spark
-            box.addView(spark)
-            return Triple(box, rate, total)
+            row.addView(spark)
+            return Triple(row, rate, total)
         }
-        val (upBox, upRate, upTot) = speedBox("↑ 上传", true)
-        val (downBox, downRate, downTot) = speedBox("↓ 下载", false)
+        val (downRow, downRate, downTot) = speedRow("↓ 下载", false)
+        val (upRow, upRate, upTot) = speedRow("↑ 上传", true)
         upView = upRate; downView = downRate; upTotal = upTot; downTotal = downTot
-        speedRow.addView(upBox); speedRow.addView(downBox)
-        speedCard.addView(speedRow)
+        speedRows.addView(downRow)
+        speedRows.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#334155"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 1)
+            ).apply {
+                topMargin = IflyUi.dp(this@IflyHomeActivity, 8)
+                bottomMargin = IflyUi.dp(this@IflyHomeActivity, 10)
+            }
+        })
+        speedRows.addView(upRow)
+        speedPanel.addView(speedRows)
+        speedCard.addView(speedPanel)
         content.addView(speedCard)
 
         // 出站模式卡：规则/全局/直连，接真路由（RouteManager 当前路由档案）
@@ -1508,8 +1562,12 @@ class IflyConfigActivity : ThemedActivity() {
         IflyUi.noWindowTransition(this)
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground()
+        // 2.1.28 配置页 FrameLayout：右下悬浮圆钮 B 款叠加在列表上、底栏上方
+        val root = FrameLayout(this).apply { background = IflyUi.pageBackground() }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1523,28 +1581,6 @@ class IflyConfigActivity : ThemedActivity() {
             text = "配置"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(IflyUi.TEXT)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        val pill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = IflyUi.rounded(IflyUi.CARD, 999, this@IflyConfigActivity)
-            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10),
-                IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10))
-        }
-        pill.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_ifly_refresh); setColorFilter(IflyUi.TEXT)
-            layoutParams = LinearLayout.LayoutParams(IflyUi.dp(this@IflyConfigActivity, 24), IflyUi.dp(this@IflyConfigActivity, 24))
-            setOnClickListener { updateSubscription() }
-        })
-        head.addView(pill)
-        head.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_ifly_plus); setColorFilter(IflyUi.TEXT)
-            background = IflyUi.rounded(IflyUi.CARD, 999, this@IflyConfigActivity)
-            setPadding(IflyUi.dp(this@IflyConfigActivity, 12), IflyUi.dp(this@IflyConfigActivity, 12),
-                IflyUi.dp(this@IflyConfigActivity, 12), IflyUi.dp(this@IflyConfigActivity, 12))
-            layoutParams = LinearLayout.LayoutParams(
-                IflyUi.dp(this@IflyConfigActivity, 48), IflyUi.dp(this@IflyConfigActivity, 48)
-            ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 10) }
-            setOnClickListener { showAddMenu() }
         })
         content.addView(head)
 
@@ -1629,8 +1665,27 @@ class IflyConfigActivity : ThemedActivity() {
         scroll.addView(listBox)
         card.addView(scroll)
         content.addView(card)
-        root.addView(content)
-        root.addView(IflyUi.bottomNav(this, 2))
+        column.addView(content)
+        column.addView(IflyUi.bottomNav(this, 2))
+        root.addView(column)
+        // B 款悬浮圆钮（老板选定）：主题渐变圆 + 白加号，右下、底栏上方不遮挡
+        root.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_plus)
+            setColorFilter(Color.WHITE)
+            background = IflyUi.gradient(999, this@IflyConfigActivity)
+            elevation = IflyUi.dp(this@IflyConfigActivity, 10).toFloat()
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 16),
+                IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 16))
+            contentDescription = "添加节点"
+            layoutParams = FrameLayout.LayoutParams(
+                IflyUi.dp(this@IflyConfigActivity, 60), IflyUi.dp(this@IflyConfigActivity, 60)
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                marginEnd = IflyUi.dp(this@IflyConfigActivity, 20)
+                bottomMargin = IflyUi.dp(this@IflyConfigActivity, 104)
+            }
+            setOnClickListener { showAddMenu() }
+        })
         setContentView(root)
         renderNodes()
         handleImportTexts(intent)
@@ -1749,7 +1804,7 @@ class IflyConfigActivity : ThemedActivity() {
             }
             listBox.removeAllViews()
             if (list.isEmpty()) {
-                listBox.addView(IflyUi.muted(this, "没有节点，点右上刷新更新订阅，或 + 添加").apply {
+                listBox.addView(IflyUi.muted(this, "没有节点，点右下 + 添加").apply {
                     setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, 0)
                 })
             }
@@ -1818,7 +1873,7 @@ class IflyConfigActivity : ThemedActivity() {
                     }
                     2 -> deleteNodes(listOf(e.id))
                 }
-            }.show()
+            }.show().also { IflyUi.styleDialog(it) }
     }
 
     private fun deleteNodes(ids: List<Long>) {
@@ -1869,7 +1924,7 @@ class IflyConfigActivity : ThemedActivity() {
             .setMessage("对「$groupName」${list.size} 个节点逐个测下载/上传速度，会消耗较多流量，继续？")
             .setPositiveButton("开始") { _, _ -> startSpeedPanel(list.map { it.id }, groupName) }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { IflyUi.styleDialog(it) }
     }
 
     private fun startSpeedPanel(ids: List<Long>, groupName: String) {
@@ -1993,7 +2048,7 @@ class IflyConfigActivity : ThemedActivity() {
             .setView(box)
             .create()
         dialog.setOnDismissListener { dismissed = true }
-        dialog.show()
+        dialog.show(); IflyUi.styleDialog(dialog)
         val poll = object : Runnable {
             override fun run() {
                 if (dismissed) return
@@ -2102,7 +2157,7 @@ class IflyConfigActivity : ThemedActivity() {
             .setTitle("删除重复")
             .setMessage("$dupGroups 组重复，删除 ${dupIds.size} 个？每组保留延迟最低/最新一个。")
             .setPositiveButton("删除") { _, _ -> deleteNodes(dupIds) }
-            .setNegativeButton("取消", null).show()
+            .setNegativeButton("取消", null).show().also { IflyUi.styleDialog(it) }
     }
 
     private fun sortByLatency(silent: Boolean = false) {
@@ -2247,7 +2302,7 @@ class IflyConfigActivity : ThemedActivity() {
                     }
                     3 -> showAddSubscription()
                 }
-            }.show()
+            }.show().also { IflyUi.styleDialog(it) }
     }
 
     @Deprecated("Deprecated in Java")
@@ -2314,7 +2369,7 @@ class IflyConfigActivity : ThemedActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { IflyUi.styleDialog(it) }
     }
 }
 
@@ -2593,6 +2648,75 @@ class IflyRingView(ctx: Context) : View(ctx) {
 class IflyMainActivity : MainActivity()
 
 /** 真实速度折线（最近 30 秒采样，零就是零，不造假数据）。 */
+/** 2.1.28 网络速度底图（老板定版预览）：深海渐变+极光色带+星点+右下涟漪+底部波浪剪影。 */
+class IflySpeedBgView(ctx: Context) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stars: List<Triple<Float, Float, Float>> = run {
+        val rnd = kotlin.random.Random(20261217)
+        List(90) { Triple(rnd.nextFloat(), rnd.nextFloat(), 0.8f + rnd.nextFloat() * 1.6f) }
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width == 0 || height == 0) return
+        val w = width.toFloat(); val h = height.toFloat()
+        val radius = IflyUi.dp(context, 20).toFloat()
+        val clip = android.graphics.Path().apply {
+            addRoundRect(0f, 0f, w, h, radius, radius, android.graphics.Path.Direction.CW)
+        }
+        canvas.save(); canvas.clipPath(clip)
+        // 深海渐变
+        paint.shader = android.graphics.LinearGradient(0f, 0f, w, h,
+            intArrayOf(Color.parseColor("#0B2A3F"), Color.parseColor("#0E3A4A"),
+                Color.parseColor("#123B5C"), Color.parseColor("#1E1B4B")),
+            null, android.graphics.Shader.TileMode.CLAMP)
+        paint.style = Paint.Style.FILL; paint.alpha = 255
+        canvas.drawRect(0f, 0f, w, h, paint)
+        paint.shader = null
+        // 极光色带（青/粉柔光）
+        paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
+        val aurora = listOf("#2DD4BF" to 0.30f, "#38BDF8" to 0.42f, "#F472B6" to 0.78f)
+        for ((hex, fy) in aurora) {
+            paint.color = Color.parseColor(hex); paint.alpha = 42
+            paint.strokeWidth = h * 0.16f
+            val path = android.graphics.Path()
+            var x = 0f
+            while (x <= w) {
+                val y = h * fy + kotlin.math.sin(x / w * 6.0 + fy * 9.0).toFloat() * h * 0.05f
+                if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                x += w / 40f
+            }
+            canvas.drawPath(path, paint)
+        }
+        // 星点
+        paint.style = Paint.Style.FILL; paint.color = Color.WHITE
+        for ((fx, fy, r) in stars) {
+            paint.alpha = 70 + (fx * 120).toInt()
+            canvas.drawCircle(fx * w, fy * h, r, paint)
+        }
+        // 右下涟漪
+        paint.style = Paint.Style.STROKE; paint.color = Color.parseColor("#FBBF24")
+        paint.strokeWidth = 1.6f
+        for (i in 1..4) {
+            paint.alpha = 90 - i * 16
+            canvas.drawCircle(w * 1.02f, h * 1.05f, h * 0.22f * i, paint)
+        }
+        // 底部波浪剪影
+        paint.style = Paint.Style.FILL; paint.color = Color.parseColor("#081426"); paint.alpha = 235
+        val wave = android.graphics.Path().apply {
+            moveTo(0f, h)
+            var x = 0f
+            while (x <= w) {
+                lineTo(x, h * 0.90f + kotlin.math.sin(x / w * 7.0 + 1.2).toFloat() * h * 0.035f)
+                x += w / 40f
+            }
+            lineTo(w, h); close()
+        }
+        canvas.drawPath(wave, paint)
+        paint.alpha = 255
+        canvas.restore()
+    }
+}
+
 /** 2.1.26 网络速度粒子流：光点沿正弦波流动，速率越高振幅越大越亮，0 速低幅呼吸。 */
 class IflyParticleFlowView(ctx: Context) : View(ctx) {
     var flowColor: Int = Color.parseColor("#2DD4BF")
@@ -2643,8 +2767,8 @@ class IflyParticleFlowView(ctx: Context) : View(ctx) {
         }
         paint.style = Paint.Style.STROKE
         paint.color = flowColor
-        paint.alpha = 70 + (level * 80).toInt()
-        paint.strokeWidth = 2f
+        paint.alpha = 90 + (level * 90).toInt()
+        paint.strokeWidth = 4.5f // 2.1.28 粒子加粗
         canvas.drawPath(path, paint)
         paint.style = Paint.Style.FILL
         val count = 22
@@ -2655,9 +2779,9 @@ class IflyParticleFlowView(ctx: Context) : View(ctx) {
             val tw = 0.5f + 0.5f * kotlin.math.sin(phase * 4f + i * 1.7f).toFloat()
             paint.color = flowColor
             paint.alpha = (90 + 140 * tw).toInt().coerceIn(0, 255)
-            canvas.drawCircle(px, py, (1.8f + 2.4f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (3.2f + 4.2f * tw) * (0.7f + level * 0.6f), paint)
             paint.alpha = (paint.alpha * 0.30f).toInt()
-            canvas.drawCircle(px, py, (4f + 4f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (7f + 7f * tw) * (0.7f + level * 0.6f), paint)
         }
         paint.alpha = 255
     }
@@ -3066,7 +3190,7 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
         paint.strokeWidth = height * 0.10f
         canvas.drawPath(path, paint)
         paint.alpha = if (active) 200 else 100
-        paint.strokeWidth = 2f
+        paint.strokeWidth = 4f // 2.1.28 粒子加粗
         canvas.drawPath(path, paint)
         // 流动粒子：沿波浪从左到右，大小/透明度随相位呼吸
         paint.style = Paint.Style.FILL
@@ -3078,9 +3202,9 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
             val tw = 0.5f + 0.5f * kotlin.math.sin(phase * 4f + i * 1.7f).toFloat()
             paint.color = lerpColor(IflyUi.GRAD_A, IflyUi.GRAD_B, t)
             paint.alpha = ((if (active) 140 else 70) + 100 * tw).toInt().coerceIn(0, 255)
-            canvas.drawCircle(px, py, (1.6f + 2.2f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (2.8f + 3.8f * tw) * (0.7f + level * 0.6f), paint)
             paint.alpha = (paint.alpha * 0.35f).toInt()
-            canvas.drawCircle(px, py, (3.5f + 4f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (6f + 7f * tw) * (0.7f + level * 0.6f), paint)
         }
         paint.alpha = 255
     }
