@@ -762,8 +762,8 @@ class IflyHomeActivity : ThemedActivity() {
     private lateinit var outboundDesc: TextView
     private lateinit var modeChip: TextView
     private lateinit var latencyChip: TextView
-    private lateinit var upSpark: IflySparkView
-    private lateinit var downSpark: IflySparkView
+    private lateinit var upSpark: IflyParticleFlowView
+    private lateinit var downSpark: IflyParticleFlowView
     private val upHistory = ArrayDeque<Float>()
     private val downHistory = ArrayDeque<Float>()
     private var inRefresh = false
@@ -1031,10 +1031,13 @@ class IflyHomeActivity : ThemedActivity() {
                 )
             }
             box.addView(total)
-            val spark = IflySparkView(this@IflyHomeActivity).apply {
-                lineColor = IflyUi.BLUE
+            // 2.1.26 上传下载粒子流（老板选定预览）：下载青/上传粉，振幅随速率
+            val spark = IflyParticleFlowView(this@IflyHomeActivity).apply {
+                flowColor = if (isUp) android.graphics.Color.parseColor("#F472B6")
+                    else android.graphics.Color.parseColor("#2DD4BF")
+                contentDescription = if (isUp) "上传粒子流" else "下载粒子流"
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 34)
+                    ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 44)
                 ).apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 8) }
             }
             if (isUp) upSpark = spark else downSpark = spark
@@ -1387,8 +1390,8 @@ class IflyHomeActivity : ThemedActivity() {
         downHistory.addLast(downRateNow.toFloat())
         while (upHistory.size > 30) upHistory.removeFirst()
         while (downHistory.size > 30) downHistory.removeFirst()
-        if (::upSpark.isInitialized) upSpark.setData(upHistory.toList())
-        if (::downSpark.isInitialized) downSpark.setData(downHistory.toList())
+        if (::upSpark.isInitialized) upSpark.setLevel(upRateNow)
+        if (::downSpark.isInitialized) downSpark.setLevel(downRateNow)
         if (::notesView.isInitialized) notesView.setLevel(upRateNow + downRateNow)
         if (::outboundMap.isInitialized) {
             outboundMap.setExit(shown?.displayName() ?: liteNode?.name ?: "",
@@ -1478,7 +1481,7 @@ class IflyConfigActivity : ThemedActivity() {
                     IflyUi.setTextIfChanged(btn, "测速中 ${st.done}/${st.total}")
                 } else {
                     btn.isEnabled = true
-                    IflyUi.setTextIfChanged(btn, "测速")
+                    IflyUi.setTextIfChanged(btn, "测速菜单 ▾")
                 }
             }
             if (wasTesting && !st.running && st.total > 0 && !IflyTest.copying &&
@@ -1555,52 +1558,56 @@ class IflyConfigActivity : ThemedActivity() {
         content.addView(trafficBox)
         renderTraffic()
 
-        // 操作栏（2.1.24 合并）：测速主按钮 + 测速菜单（速度测试/删除重复），
-        // 删「连接最快」「删除不可用」，单行不挤；actBtns[0]=测速供 tick 进度
+        // 操作栏（2.1.26 老板定版）：测速收进测速菜单，菜单按钮只放右侧不整行，
+        // 菜单内 测速/速度测试/删除重复；测速进度显示在菜单按钮上并禁用防重复开
         val actRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
             setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, IflyUi.dp(this@IflyConfigActivity, 10))
         }
-        fun actBtn(label: String, row: LinearLayout = actRow, action: () -> Unit) {
-            val idx = actBtns.size
-            val btn = IflyUi.pillButton(this, label, idx == actSelected).apply {
-                textSize = 13f
-                setPadding(IflyUi.dp(this@IflyConfigActivity, 4), 0,
-                    IflyUi.dp(this@IflyConfigActivity, 4), 0)
-                layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@IflyConfigActivity, 44), 1f)
-                    .apply { marginEnd = IflyUi.dp(this@IflyConfigActivity, 6) }
-                setOnClickListener { actSelected = idx; paintActBtns(); action() }
-            }
-            actBtns.add(btn)
-            row.addView(btn)
-        }
-        actBtn("测速") {
-            val st = try { io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value } catch (_: Throwable) { null }
-            if (st?.running == true) {
-                Toast.makeText(this, "测速中 ${st.done}/${st.total}，等它测完", Toast.LENGTH_SHORT).show()
-            } else if (members().isEmpty()) {
-                Toast.makeText(this, "这个分组没有节点", Toast.LENGTH_SHORT).show()
-            } else {
-                // SSTP 走前置链式测速（直连被墙全超时），结果写回节点
-                Toast.makeText(this, IflyTest.start(this, members().map { it.id }, "全部节点"),
-                    Toast.LENGTH_SHORT).show()
-            }
-        }
-        actBtn("测速菜单 ▾") {
-            val anchor = actBtns.getOrNull(1) ?: return@actBtn
-            android.widget.PopupMenu(this, anchor).apply {
-                menu.add(0, 1, 0, "速度测试")
-                menu.add(0, 2, 1, "删除重复")
-                setOnMenuItemClickListener { item ->
-                    when (item.itemId) {
-                        1 -> { showSpeedTest(); true }
-                        2 -> { deleteDuplicates(); true }
-                        else -> false
+        val menuBtn = IflyUi.pillButton(this, "测速菜单 ▾", true).apply {
+            textSize = 13f
+            minWidth = IflyUi.dp(this@IflyConfigActivity, 132)
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), 0,
+                IflyUi.dp(this@IflyConfigActivity, 16), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, IflyUi.dp(this@IflyConfigActivity, 44))
+            contentDescription = "测速菜单"
+            setOnClickListener {
+                android.widget.PopupMenu(this@IflyConfigActivity, this).apply {
+                    menu.add(0, 1, 0, "测速")
+                    menu.add(0, 2, 1, "速度测试")
+                    menu.add(0, 3, 2, "删除重复")
+                    setOnMenuItemClickListener { item ->
+                        when (item.itemId) {
+                            1 -> {
+                                val st = try { io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value } catch (_: Throwable) { null }
+                                if (st?.running == true) {
+                                    Toast.makeText(this@IflyConfigActivity,
+                                        "测速中 ${st.done}/${st.total}，等它测完", Toast.LENGTH_SHORT).show()
+                                } else if (members().isEmpty()) {
+                                    Toast.makeText(this@IflyConfigActivity,
+                                        "这个分组没有节点", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    // SSTP 走前置链式测速（直连被墙全超时），结果写回节点
+                                    Toast.makeText(this@IflyConfigActivity,
+                                        IflyTest.start(this@IflyConfigActivity,
+                                            members().map { it.id }, "全部节点"),
+                                        Toast.LENGTH_SHORT).show()
+                                }
+                                true
+                            }
+                            2 -> { showSpeedTest(); true }
+                            3 -> { deleteDuplicates(); true }
+                            else -> false
+                        }
                     }
+                    show()
                 }
-                show()
             }
         }
+        actBtns.add(menuBtn)
+        actRow.addView(menuBtn)
         content.addView(actRow)
         paintActBtns()
 
@@ -1933,22 +1940,55 @@ class IflyConfigActivity : ThemedActivity() {
         var speedSorted = false
         var selectedName = ""
         var stoppedByUser = false
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("速度测试 · $groupName")
+        // 2.1.26 老板定版：停止/关闭放右上方（自定义标题行），底部不再放按钮；
+        // 停止只停测试不关面板，关闭才退出（保留 2.1.25 原版行为）
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        val stopBtn = TextView(this).apply {
+            text = "■ 停止"; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER; includeFontPadding = false
+            background = IflyUi.rounded(Color.parseColor("#D64545"), 999, this@IflyConfigActivity)
+            minHeight = IflyUi.dp(this@IflyConfigActivity, 40)
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10),
+                IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10))
+            contentDescription = "停止速度测试"
+            setOnClickListener {
+                stoppedByUser = true
+                try { io.nekohasekai.sagernet.ui.test.TestSessionClient.stop() } catch (_: Throwable) {}
+                text = "已停止"; isEnabled = false; alpha = 0.55f
+                Toast.makeText(this@IflyConfigActivity,
+                    "已停止，点节点可选，关闭退出", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val closeBtn = TextView(this).apply {
+            text = "✕ 关闭"; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(IflyUi.TEXT); gravity = Gravity.CENTER; includeFontPadding = false
+            background = IflyUi.rounded(IflyUi.CHIP, 999, this@IflyConfigActivity)
+            minHeight = IflyUi.dp(this@IflyConfigActivity, 40)
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10),
+                IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = IflyUi.dp(this@IflyConfigActivity, 8) }
+            contentDescription = "关闭速度测试"
+            setOnClickListener { dialog.dismiss() }
+        }
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad, IflyUi.dp(this@IflyConfigActivity, 18), pad, 0)
+            addView(TextView(this@IflyConfigActivity).apply {
+                text = "速度测试 · $groupName"; textSize = 19f
+                typeface = Typeface.DEFAULT_BOLD; setTextColor(IflyUi.TEXT)
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(stopBtn); addView(closeBtn)
+        }
+        dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setCustomTitle(titleRow)
             .setView(box)
-            .setNegativeButton("停止", null)
-            .setPositiveButton("关闭", null)
             .create()
         dialog.setOnDismissListener { dismissed = true }
         dialog.show()
-        // 2.1.25 原版速度测试行为：停止只停测试不关面板（AlertDialog 默认
-        // 点按钮自动 dismiss，老板说不能手动停止就是这个），关闭才退出。
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)
-            ?.setOnClickListener {
-                stoppedByUser = true
-                try { io.nekohasekai.sagernet.ui.test.TestSessionClient.stop() } catch (_: Throwable) {}
-                Toast.makeText(this, "已停止，点节点可选，关闭退出", Toast.LENGTH_SHORT).show()
-            }
         val poll = object : Runnable {
             override fun run() {
                 if (dismissed) return
@@ -2548,6 +2588,76 @@ class IflyRingView(ctx: Context) : View(ctx) {
 class IflyMainActivity : MainActivity()
 
 /** 真实速度折线（最近 30 秒采样，零就是零，不造假数据）。 */
+/** 2.1.26 网络速度粒子流：光点沿正弦波流动，速率越高振幅越大越亮，0 速低幅呼吸。 */
+class IflyParticleFlowView(ctx: Context) : View(ctx) {
+    var flowColor: Int = Color.parseColor("#2DD4BF")
+    private var level = 0f
+    private var levelTarget = 0f
+    private var phase = 0f
+    private var running = false
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!running) return
+            level += (levelTarget - level) * 0.12f
+            phase += 0.014f + level * 0.10f
+            invalidate()
+            postDelayed(this, 50)
+        }
+    }
+    fun setLevel(rate: Long) {
+        levelTarget = if (rate <= 0) 0f else
+            (kotlin.math.log10(rate.toDouble() + 1) / 7.0).toFloat().coerceIn(0.08f, 1f)
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!running) { running = true; post(ticker) }
+    }
+    override fun onDetachedFromWindow() {
+        running = false
+        removeCallbacks(ticker)
+        super.onDetachedFromWindow()
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width == 0 || height == 0) return
+        val midY = height / 2f
+        val amp = height * (0.10f + level * 0.34f)
+        fun waveY(x: Float): Float {
+            val t = x / width
+            return midY + amp * (
+                kotlin.math.sin(t * 9.0 + phase * 3.0) * 0.7 +
+                kotlin.math.sin(t * 17.0 - phase * 2.0) * 0.3).toFloat()
+        }
+        val path = android.graphics.Path()
+        var x = 0f
+        while (x <= width) {
+            val y = waveY(x)
+            if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+            x += width / 48f
+        }
+        paint.style = Paint.Style.STROKE
+        paint.color = flowColor
+        paint.alpha = 70 + (level * 80).toInt()
+        paint.strokeWidth = 2f
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
+        val count = 22
+        for (i in 0 until count) {
+            val t = ((phase * 0.22f + i.toFloat() / count) % 1f)
+            val px = t * width
+            val py = waveY(px)
+            val tw = 0.5f + 0.5f * kotlin.math.sin(phase * 4f + i * 1.7f).toFloat()
+            paint.color = flowColor
+            paint.alpha = (90 + 140 * tw).toInt().coerceIn(0, 255)
+            canvas.drawCircle(px, py, (1.8f + 2.4f * tw) * (0.7f + level * 0.6f), paint)
+            paint.alpha = (paint.alpha * 0.30f).toInt()
+            canvas.drawCircle(px, py, (4f + 4f * tw) * (0.7f + level * 0.6f), paint)
+        }
+        paint.alpha = 255
+    }
+}
+
 class IflySparkView(ctx: Context) : View(ctx) {
     var lineColor: Int = Color.BLUE
     private var data: List<Float> = emptyList()
