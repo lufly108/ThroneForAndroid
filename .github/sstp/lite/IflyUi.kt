@@ -498,10 +498,14 @@ object IflyUi {
             2 -> IflyConfigActivity::class.java
             else -> IflyToolsActivity::class.java
         }
+        // 2.1.25 两全：v2.1.24 在出发页调 overrideActivityTransition 对目标页
+        // 入场无效，系统默认整页横滑回来=底栏跟着滑。改用启动时带
+        // makeCustomAnimation(0,0) 零动画参数，目标页入场/出发页退场都无动画，
+        // 两页全程不透明（不闪屏），底栏同位置不动，只胶囊滑动+内容微上浮。
+        val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
         activity.startActivity(Intent(activity, cls).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        })
-        // 2.1.24: 不再窗口淡入淡出（闪屏根源），瞬间切换+胶囊滑动+内容微上浮
+        }, opts.toBundle())
         noWindowTransition(activity)
     }
 
@@ -1381,8 +1385,12 @@ class IflyHomeActivity : ThemedActivity() {
         if (::upSpark.isInitialized) upSpark.setData(upHistory.toList())
         if (::downSpark.isInitialized) downSpark.setData(downHistory.toList())
         if (::notesView.isInitialized) notesView.setLevel(upRateNow + downRateNow)
-        if (::outboundMap.isInitialized) outboundMap.setActive(
-            state.connected || state.started || running, upRateNow + downRateNow)
+        if (::outboundMap.isInitialized) {
+            outboundMap.setExit(shown?.displayName() ?: liteNode?.name ?: "",
+                shown?.displayAddress() ?: liteNode?.host ?: "")
+            outboundMap.setActive(
+                state.connected || state.started || running, upRateNow + downRateNow)
+        }
         val sinceMs = when {
             connectedSince > 0 -> connectedSince
             running -> try { JSONObject(Mobile.sstpLiteStats()).optLong("since") * 1000 } catch (_: Throwable) { 0L }
@@ -1916,16 +1924,24 @@ class IflyConfigActivity : ThemedActivity() {
         var dismissed = false
         var lastRankSig = ""
         var speedSorted = false
+        var selectedName = ""
+        var stoppedByUser = false
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("速度测试 · $groupName")
             .setView(box)
-            .setNegativeButton("停止") { _, _ ->
-                try { io.nekohasekai.sagernet.ui.test.TestSessionClient.stop() } catch (_: Throwable) {}
-            }
+            .setNegativeButton("停止", null)
             .setPositiveButton("关闭", null)
             .create()
         dialog.setOnDismissListener { dismissed = true }
         dialog.show()
+        // 2.1.25 原版速度测试行为：停止只停测试不关面板（AlertDialog 默认
+        // 点按钮自动 dismiss，老板说不能手动停止就是这个），关闭才退出。
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)
+            ?.setOnClickListener {
+                stoppedByUser = true
+                try { io.nekohasekai.sagernet.ui.test.TestSessionClient.stop() } catch (_: Throwable) {}
+                Toast.makeText(this, "已停止，点节点可选，关闭退出", Toast.LENGTH_SHORT).show()
+            }
         val poll = object : Runnable {
             override fun run() {
                 if (dismissed) return
@@ -1953,18 +1969,26 @@ class IflyConfigActivity : ThemedActivity() {
                         liveSpeed.text = ""
                     }
                     if (st.ranking.isNotEmpty()) {
-                        rankTitle.text = "最快（点一行直接选这个节点）："
-                        val rsig = st.ranking.joinToString(",") { "${it.name}${it.dlSpeed}" }
+                        rankTitle.text = "最快（点一行直接选这个节点，不退出）："
+                        // 2.1.25 下载快的自动跳第一：每轮按下载速度降序重排，
+                        // 测速中新结果进来立刻重排，不等测完。
+                        val ranked = st.ranking.sortedByDescending {
+                            parseSpeedBps(it.dlSpeed?.toString()) }
+                        val rsig = ranked.joinToString(",") { "${it.name}${it.dlSpeed}" } +
+                            "|" + selectedName
                         if (rsig != lastRankSig) {
                             lastRankSig = rsig
                             rankBox.removeAllViews()
-                            st.ranking.take(10).forEachIndexed { i, r ->
+                            ranked.take(10).forEachIndexed { i, r ->
                                 rankBox.addView(TextView(this@IflyConfigActivity).apply {
-                                    text = "${i + 1}. ${r.name}  ↓${r.dlSpeed} ↑${r.ulSpeed}"
+                                    text = (if (r.name == selectedName) "✓ " else "") +
+                                        "${i + 1}. ${r.name}  ↓${r.dlSpeed} ↑${r.ulSpeed}"
                                     textSize = 15f; setTextColor(IflyUi.TEXT)
                                     maxLines = 1
                                     ellipsize = android.text.TextUtils.TruncateAt.END
-                                    background = IflyUi.rounded(IflyUi.CHIP, 14, this@IflyConfigActivity)
+                                    background = IflyUi.rounded(
+                                        if (r.name == selectedName) IflyUi.LIGHT else IflyUi.CHIP,
+                                        14, this@IflyConfigActivity)
                                     setPadding(IflyUi.dp(this@IflyConfigActivity, 12),
                                         IflyUi.dp(this@IflyConfigActivity, 10),
                                         IflyUi.dp(this@IflyConfigActivity, 12),
@@ -1978,7 +2002,13 @@ class IflyConfigActivity : ThemedActivity() {
                                         if (e == null) Toast.makeText(this@IflyConfigActivity,
                                             "没找到这个节点，关掉面板在列表里选",
                                             Toast.LENGTH_SHORT).show()
-                                        else { selectAndConnect(e); dialog.dismiss() }
+                                        else {
+                                            // 2.1.25 选节点不退出：选中连接后留在面板，
+                                            // 还能继续看/停/换选，点关闭才走。
+                                            selectedName = r.name ?: ""
+                                            lastRankSig = ""
+                                            selectAndConnect(e)
+                                        }
                                     }
                                 })
                             }
@@ -1986,7 +2016,7 @@ class IflyConfigActivity : ThemedActivity() {
                         // 测完按下载速度排序配置页列表（只排一次，等 SSTP 结果写回）
                         if (!st.running && st.total > 0 && !speedSorted && !IflyTest.copying) {
                             speedSorted = true
-                            sortBySpeed(st.ranking.map { (it.name ?: "") to (it.dlSpeed?.toString() ?: "") })
+                            sortBySpeed(ranked.map { (it.name ?: "") to (it.dlSpeed?.toString() ?: "") })
                         }
                     }
                 } catch (_: Throwable) {}
@@ -2883,32 +2913,46 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width == 0 || height == 0) return
-        val bars = if (width < IflyUi.dp(context, 90)) 14 else 32
+        // 2.1.25 波形 B 粒子流（老板选定）：光点沿正弦波浪流动，
+        // 速度越快振幅越大、粒子越密越亮；未连接低幅慢流呼吸。
         val midY = height / 2f
-        val amp = if (active) 0.22f + level * 0.78f else 0.13f
-        val breath = 0.75f + 0.25f * kotlin.math.sin(phase * 1.4f).toFloat()
-        // 中线辉光
+        val amp = height * (if (active) 0.16f + level * 0.30f else 0.10f)
+        val breath = 0.8f + 0.2f * kotlin.math.sin(phase * 1.4f).toFloat()
+        fun waveY(x: Float): Float {
+            val t = x / width
+            return midY + amp * breath * (
+                kotlin.math.sin(t * 9.0 + phase * 3.0) * 0.7 +
+                kotlin.math.sin(t * 17.0 - phase * 2.0) * 0.3).toFloat()
+        }
+        // 波浪辉光线
+        val path = android.graphics.Path()
+        var x = 0f
+        while (x <= width) {
+            val y = waveY(x)
+            if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+            x += width / 48f
+        }
+        paint.style = Paint.Style.STROKE
         paint.color = IflyUi.GRAD_A
-        paint.alpha = if (active) 150 else 70
+        paint.alpha = if (active) 90 else 45
+        paint.strokeWidth = height * 0.10f
+        canvas.drawPath(path, paint)
+        paint.alpha = if (active) 200 else 100
         paint.strokeWidth = 2f
-        canvas.drawLine(0f, midY, width.toFloat(), midY, paint)
-        for (i in 0 until bars) {
-            val x = width * (i + 0.5f) / bars
-            val envelope = 0.35f + 0.65f * kotlin.math.abs(
-                kotlin.math.sin(phase * 2.1f + i * 0.62f) *
-                    kotlin.math.sin(phase * 0.9f + i * 1.37f)).toFloat()
-            val h = (height * 0.46f) * amp * breath * envelope
-            val color = lerpColor(IflyUi.GRAD_A, IflyUi.GRAD_B, i.toFloat() / (bars - 1))
-            // 辉光层 + 本体 + 下方镜像倒影
-            paint.color = color
-            paint.alpha = if (active) 70 else 36
-            paint.strokeWidth = width / bars * 0.62f
-            canvas.drawLine(x, midY - h, x, midY + h * 0.82f, paint)
-            paint.alpha = if (active) 245 else 130
-            paint.strokeWidth = width / bars * 0.30f
-            canvas.drawLine(x, midY - h, x, midY, paint)
-            paint.alpha = if (active) 120 else 60
-            canvas.drawLine(x, midY, x, midY + h * 0.82f, paint)
+        canvas.drawPath(path, paint)
+        // 流动粒子：沿波浪从左到右，大小/透明度随相位呼吸
+        paint.style = Paint.Style.FILL
+        val count = if (active) 26 else 14
+        for (i in 0 until count) {
+            val t = ((phase * 0.22f + i.toFloat() / count) % 1f)
+            val px = t * width
+            val py = waveY(px)
+            val tw = 0.5f + 0.5f * kotlin.math.sin(phase * 4f + i * 1.7f).toFloat()
+            paint.color = lerpColor(IflyUi.GRAD_A, IflyUi.GRAD_B, t)
+            paint.alpha = ((if (active) 140 else 70) + 100 * tw).toInt().coerceIn(0, 255)
+            canvas.drawCircle(px, py, (1.6f + 2.2f * tw) * (0.7f + level * 0.6f), paint)
+            paint.alpha = (paint.alpha * 0.35f).toInt()
+            canvas.drawCircle(px, py, (3.5f + 4f * tw) * (0.7f + level * 0.6f), paint)
         }
         paint.alpha = 255
     }
@@ -2952,6 +2996,43 @@ class IflyOutboundMapView(ctx: Context) : View(ctx) {
         Triple("新加坡", 1.35, 103.8), Triple("法兰克福", 50.1, 8.7),
         Triple("洛杉矶", 34.1, -118.2)
     )
+    // 2.1.25 出站图 A 地球弧线（老板选定）：单条主弧线飞向出口，
+    // 出口国家动态跟随当前选中/落地节点名解析，不再固定五城。
+    private var exitCity: Triple<String, Double, Double> = cities[0]
+    private var exitLabel = "日本"
+    fun setExit(name: String, address: String) {
+        val n = (name + " " + address).uppercase()
+        val hit = when {
+            listOf("JP", "JAPAN", "TOKYO", "OSAKA", "YOKOHAMA", "日本", "东京", "大阪").any { it in n } ->
+                Triple("日本", 35.7, 139.7)
+            listOf("KR", "KOREA", "SEOUL", "韩国", "首尔").any { it in n } ->
+                Triple("韩国", 37.6, 127.0)
+            listOf("HK", "HONG KONG", "香港").any { it in n } ->
+                Triple("香港", 22.3, 114.2)
+            listOf("TW", "TAIWAN", "TAIPEI", "台湾", "台北").any { it in n } ->
+                Triple("台湾", 25.0, 121.6)
+            listOf("SG", "SINGAPORE", "新加坡").any { it in n } ->
+                Triple("新加坡", 1.35, 103.8)
+            listOf("US", "USA", "AMERICA", "LOS ANGELES", "美国", "洛杉矶").any { it in n } ->
+                Triple("美国", 34.1, -118.2)
+            listOf("DE", "GERMANY", "FRANKFURT", "德国", "法兰克福").any { it in n } ->
+                Triple("德国", 50.1, 8.7)
+            listOf("GB", "UK", "LONDON", "英国", "伦敦").any { it in n } ->
+                Triple("英国", 51.5, -0.1)
+            listOf("NL", "NETHERLANDS", "AMSTERDAM", "荷兰").any { it in n } ->
+                Triple("荷兰", 52.4, 4.9)
+            listOf("AU", "AUSTRALIA", "SYDNEY", "澳大利亚", "悉尼").any { it in n } ->
+                Triple("澳大利亚", -33.9, 151.2)
+            listOf("CA", "CANADA", "TORONTO", "加拿大").any { it in n } ->
+                Triple("加拿大", 43.7, -79.4)
+            listOf("FR", "FRANCE", "PARIS", "法国", "巴黎").any { it in n } ->
+                Triple("法国", 48.9, 2.4)
+            else -> null
+        }
+        if (hit != null && hit.first != exitLabel) {
+            exitCity = hit; exitLabel = hit.first; invalidate()
+        }
+    }
     // 陆地粗轮廓：多个椭圆（中心纬/经、纬半径、经半径）拼大陆
     private val land = listOf(
         doubleArrayOf(48.0, 90.0, 16.0, 55.0), doubleArrayOf(35.0, 105.0, 13.0, 28.0),
@@ -3031,39 +3112,55 @@ class IflyOutboundMapView(ctx: Context) : View(ctx) {
         val dr = 1.15f * density
         while (i + 1 < dots.size) { canvas.drawCircle(dots[i], dots[i + 1], dr, dotPaint); i += 2 }
         val ox = xOf(origin.third); val oy = yOf(origin.second)
-        labelPaint.textSize = 10f * density
-        for ((idx, city) in cities.withIndex()) {
-            val ex = xOf(city.third); val ey = yOf(city.second)
-            val mx = (ox + ex) / 2f
-            val dist = Math.hypot((ex - ox).toDouble(), (ey - oy).toDouble()).toFloat()
-            val cy = minOf(oy, ey) - dist * 0.28f - 6f * density
-            curvePaint.color = accent2Color
-            curvePaint.alpha = if (active) 150 else 70
-            curvePaint.strokeWidth = 1.4f * density
-            val path = android.graphics.Path()
-            path.moveTo(ox, oy); path.quadTo(mx, cy, ex, ey)
-            canvas.drawPath(path, curvePaint)
-            if (active) {
-                particlePaint.color = accentColor
-                for (k in 0 until 3) {
-                    val t = (phase + k / 3f + idx * 0.13f) % 1f
-                    val u = 1f - t
-                    val px = u * u * ox + 2 * u * t * mx + t * t * ex
-                    val py = u * u * oy + 2 * u * t * cy + t * t * ey
-                    particlePaint.alpha = (90 + 140 * kotlin.math.sin(t * Math.PI)).toInt()
-                    canvas.drawCircle(px, py, 2.2f * density, particlePaint)
-                }
-            }
-            haloPaint.color = accentColor; haloPaint.alpha = if (active) 70 else 40
-            canvas.drawCircle(ex, ey, 7f * density, haloPaint)
-            cityPaint.color = Color.WHITE
-            canvas.drawCircle(ex, ey, 2.6f * density, cityPaint)
-            canvas.drawText(city.first, ex, ey - 10f * density, labelPaint)
+        labelPaint.textSize = 11f * density
+        // 背景城市微光点（不画弧线，主弧线只飞出口）
+        for (city in cities) {
+            haloPaint.color = accentColor; haloPaint.alpha = 36
+            canvas.drawCircle(xOf(city.third), yOf(city.second), 4f * density, haloPaint)
         }
+        val ex = xOf(exitCity.third); val ey = yOf(exitCity.second)
+        val mx = (ox + ex) / 2f
+        val dist = Math.hypot((ex - ox).toDouble(), (ey - oy).toDouble()).toFloat()
+        val cy = minOf(oy, ey) - dist * 0.42f - 10f * density
+        val path = android.graphics.Path()
+        path.moveTo(ox, oy); path.quadTo(mx, cy, ex, ey)
+        // 地球弧线：辉光层 + 主线，连接后更亮
+        curvePaint.color = accent2Color
+        curvePaint.alpha = if (active) 80 else 40
+        curvePaint.strokeWidth = 5f * density
+        canvas.drawPath(path, curvePaint)
+        curvePaint.color = accentColor
+        curvePaint.alpha = if (active) 230 else 120
+        curvePaint.strokeWidth = 1.8f * density
+        canvas.drawPath(path, curvePaint)
+        // 流量光点沿弧线飞向出口
+        if (active) {
+            particlePaint.color = Color.WHITE
+            for (k in 0 until 5) {
+                val t = (phase + k / 5f) % 1f
+                val u = 1f - t
+                val px = u * u * ox + 2 * u * t * mx + t * t * ex
+                val py = u * u * oy + 2 * u * t * cy + t * t * ey
+                particlePaint.alpha = (90 + 160 * kotlin.math.sin(t * Math.PI)).toInt()
+                canvas.drawCircle(px, py, 2.6f * density, particlePaint)
+                particlePaint.alpha = 60
+                canvas.drawCircle(px, py, 5.5f * density, particlePaint)
+            }
+        }
+        // 出口脉冲光圈 + 国家标签（动态）
+        val pulse = 0.5f + 0.5f * kotlin.math.sin(phase * 12.56f).toFloat()
+        haloPaint.color = accentColor
+        haloPaint.alpha = if (active) (60 + 60 * pulse).toInt() else 45
+        canvas.drawCircle(ex, ey, (9f + 5f * pulse) * density, haloPaint)
+        cityPaint.color = Color.WHITE
+        canvas.drawCircle(ex, ey, 3.2f * density, cityPaint)
+        labelPaint.color = Color.argb(235, 255, 255, 255)
+        canvas.drawText(exitLabel, ex, ey - 14f * density, labelPaint)
         haloPaint.color = accent2Color; haloPaint.alpha = if (active) 90 else 50
         canvas.drawCircle(ox, oy, 9f * density, haloPaint)
         cityPaint.color = accent2Color
         canvas.drawCircle(ox, oy, 3.4f * density, cityPaint)
+        labelPaint.color = Color.argb(200, 226, 240, 255)
         canvas.drawText(origin.first, ox, oy + 16f * density, labelPaint)
     }
 }
