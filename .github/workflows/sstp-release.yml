@@ -127,5 +127,6 @@ jobs:
           VER=$(sed -n 's/^VERSION_NAME=//p' nb4a.properties | tr -d '\r[:space:]')
           TAG="Energy-$VER"
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          for f in app/build/outputs/apk/oss/release/Throne-*.apk; do mv "$f" "${f/Throne-/Energy-}"; done
           gh release create "$TAG" app/build/outputs/apk/oss/release/*.apk \
             --title "Energy $VER" --notes "Energy $VER arm64/armeabi-v7a/x86_64"

@@ -166,10 +166,10 @@ count = 0
 # 1) 所有语言 strings.xml + 菜单/快捷方式等 res xml 的可见文字
 for f in pathlib.Path("app/src/main/res").rglob("*.xml"):
     t = f.read_text(errors="ignore")
-    # 含 URL 的行不换（仓库链接改了就断），其余可见文字全换
-    t2 = "\n".join(
-        line if "http" in line else line.replace("Throne", "Energy").replace("THRONE", "ENERGY")
-        for line in t.split("\n"))
+    # 可见文字全换；URL 里的 /Throne、ThroneProj 不换（链接改了就断），
+    # 一句话里既有 Throne 又有 URL 的（如 Throne always opens ... https://）照换词首
+    t2 = re.sub(r"(?<![/\w])Throne(?![A-Za-z])", "Energy", t)
+    t2 = re.sub(r"(?<![/\w])THRONE(?![A-Z])", "ENERGY", t2)
     # 资源名/引用里的 throne 不动（@drawable/throne 等改了断引用），上面只换大写词首，
     # 但 @string/Throne 这类不存在；保险：还原引用形式
     t2 = t2.replace("@drawable/Energy", "@drawable/throne").replace("@mipmap/Energy", "@mipmap/throne")
@@ -180,9 +180,11 @@ for f in pathlib.Path("app/src/main/java").rglob("*.kt"):
     t = f.read_text(errors="ignore")
     def _sub(m):
         lit = m.group(0)
-        if "://" in lit or "throneproj" in lit or "ThroneCore" in lit:
+        if "ThroneCore/internal" in lit:
             return lit
-        return lit.replace("Throne", "Energy")
+        # URL 里的 /Throne 不换，其余 Throne/ThroneCore 可见文字全换
+        lit = lit.replace("ThroneCore", "EnergyCore")
+        return re.sub(r"(?<![/\w])Throne(?![A-Za-z])", "Energy", lit)
     t2 = re.sub(r'"[^"\n]*Throne[^"\n]*"', _sub, t)
     if t2 != t:
         f.write_text(t2); count += 1; print(f"[patch] Throne->Energy {f}")
