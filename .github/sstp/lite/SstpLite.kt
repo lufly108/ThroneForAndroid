@@ -200,6 +200,37 @@ object IflyChain {
     fun fronts() = all().filter { it.type != "sstp" && it.type != "chain" }
     fun landings() = all().filter { it.type == "sstp" }
     fun prefs(ctx: android.content.Context) = SstpLiteStore.prefs(ctx)
+    /**
+     * SSTP 分组（2.1.29 老板定版）：默认分组命名 SSTP，链式导入固定落这里，
+     * 不再跟当前选中分组走（停在自建分组时节点就跑偏了）。
+     * 已有非订阅的 SSTP 分组直接用（防重名）；否则把默认分组（空名/默认/Default）
+     * 改名 SSTP；都没有才新建。幂等，失败返回 -1 由调用方退回当前分组。
+     */
+    fun ensureSstpGroup(): Long = try {
+        val dao = io.nekohasekai.sagernet.database.SagerDatabase.groupDao
+        val groups = io.nekohasekai.sagernet.database.GroupRepo.all()
+            .filter { it.url.isEmpty() }
+        val existing = groups.firstOrNull { it.name.trim().equals("SSTP", ignoreCase = true) }
+        if (existing != null) {
+            existing.id
+        } else {
+            val def = groups.firstOrNull {
+                it.name.isBlank() || it.displayName() in
+                    listOf("默认", "Default", "默认分组", "Default Group")
+            }
+            if (def != null) {
+                def.name = "SSTP"
+                dao.update(def)
+                invalidate()
+                def.id
+            } else {
+                val id = dao.insert(io.nekohasekai.sagernet.database.ProxyGroup(
+                    name = "SSTP", displayOrder = dao.nextDisplayOrder()))
+                invalidate()
+                id
+            }
+        }
+    } catch (_: Throwable) { -1L }
     fun frontId(ctx: android.content.Context): Long {
         val id = prefs(ctx).getLong("chain_front", -1)
         return if (fronts().any { it.id == id }) id else fronts().firstOrNull()?.id ?: -1
@@ -1021,8 +1052,12 @@ class SstpLiteActivity : ThemedActivity() {
             .setView(input)
             .setPositiveButton("导入") { _, _ ->
                 var added = 0
+                var importGid = -1L
                 try {
-                    val gid = io.nekohasekai.sagernet.database.GroupRepo.currentId()
+                    // 2.1.29 链式导入固定进 SSTP 分组，不跟当前分组走
+                    val gid = IflyChain.ensureSstpGroup().takeIf { it > 0 }
+                        ?: io.nekohasekai.sagernet.database.GroupRepo.currentId()
+                    importGid = gid
                     val dao = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
                     for (link in Regex("sstp://\\S+").findAll(input.text.toString()).map { it.value }) {
                         val ob = io.nekohasekai.sagernet.outbound.types.Sstp()
@@ -1038,15 +1073,17 @@ class SstpLiteActivity : ThemedActivity() {
                     Toast.makeText(this, "导入失败: ${e.message}", Toast.LENGTH_LONG).show()
                 }
                 if (added > 0) {
-                    // 记下导入分组，配置页回来自动切过去（2.1.21 两页同步）
+                    // 记下导入分组（SSTP 分组），配置页回来自动切过去（2.1.21 两页同步）
                     try {
-                        val gid = io.nekohasekai.sagernet.database.GroupRepo.currentId()
+                        val gid = importGid
                         IflyChain.invalidate()
                         IflyChain.prefs(this).edit().putLong("chain_import_gid", gid)
                             .putLong("chain_import_at", System.currentTimeMillis()).apply()
                     } catch (_: Throwable) {}
                 }
-                Toast.makeText(this, "已导入 $added 个节点", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this,
+                    if (added > 0) "已导入 $added 个节点到 SSTP 分组" else "已导入 0 个节点",
+                    Toast.LENGTH_SHORT).show()
                 syncLists(force = true)
             }
             .setNegativeButton("取消", null)

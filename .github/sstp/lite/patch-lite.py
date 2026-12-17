@@ -483,12 +483,15 @@ def _notif_home():
 _notif_home()
 
 # 关于页：删检查更新，版本 (ThroneCore) -> (EnergyCore)
+# 2.1.29 修守卫：patch-app 的 Throne->Energy 文字替换先跑，ThroneCore 已变
+# EnergyCore，旧守卫误判已删而跳过，检查更新在 2.1.28 又冒出来。改以
+# update_check 是否还在为准。
 def _about216():
     import re
     pp = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt")
     ss = pp.read_text()
-    if "EnergyCore" in ss:
-        print("[patch] AboutFragment 已是 EnergyCore，跳过")
+    if "update_check" not in ss:
+        print("[patch] AboutFragment 检查更新已删，跳过")
         return
     pat = re.compile(
         r"                        \.apply \{\n"
@@ -499,7 +502,6 @@ def _about216():
     ss2, n = pat.subn("", ss, count=1)
     assert n == 1, "AboutFragment 检查更新块没匹配到"
     ss = ss2
-    assert '"ThroneCore"' in ss
     ss = ss.replace('"ThroneCore"', '"EnergyCore"', 1)
     pp.write_text(ss)
     print("[patch] AboutFragment 检查更新已删，EnergyCore")
@@ -668,3 +670,56 @@ def _shortcuts():
     pp.write_text(ss)
     print("[patch] 长按快捷菜单 meta-data 已加入")
 _shortcuts()
+
+
+# --- 2.1.29 ---
+# 关于页删授权协议（老板定版）：layout_about 的 license 卡整块删，
+# AboutFragment 里读 LICENSE 资产/展开收起的代码同步删，防 viewBinding 引用悬空。
+def _about_license():
+    import re
+    lp = pathlib.Path("app/src/main/res/layout/layout_about.xml")
+    ls = lp.read_text()
+    pp = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt")
+    ss = pp.read_text()
+    if "license_toggle" not in ls and "binding.license" not in ss:
+        print("[patch] AboutFragment 授权协议已删，跳过")
+        return
+    # 1) 布局：删含 license_toggle 的整张 MaterialCardView
+    holder = ls.index("@+id/about_fragment_holder")
+    card_start = ls.index("<com.google.android.material.card.MaterialCardView", holder)
+    card_end = ls.index("</com.google.android.material.card.MaterialCardView>", card_start)
+    card_end = ls.index("\n", card_end) + 1
+    assert "license_toggle" in ls[card_start:card_end], "授权协议卡没定位到"
+    # 连同卡片前的空行一起删，保持布局整洁
+    start = card_start
+    while start > 0 and ls[start - 1] in " \t":
+        start -= 1
+    if ls[max(0, start - 2):start] == "\n\n":
+        start -= 1
+    lp.write_text(ls[:start] + ls[card_end:])
+    print("[patch] layout_about 授权协议卡已删")
+    # 2) 代码：展开/收起监听块
+    pat = re.compile(
+        r"        binding\.license\.maxLines = LICENSE_COLLAPSED_MAX_LINES\n"
+        r".*?"
+        r"        \}\n\n", re.S)
+    ss2, n = pat.subn("", ss, count=1)
+    assert n == 1, "AboutFragment license 监听块没匹配到"
+    ss = ss2
+    # 3) 代码：读 LICENSE 资产块
+    pat = re.compile(
+        r"^        runOnDefaultDispatcher \{\n"
+        r"            val license = view\.context\.assets\.open\(\"LICENSE\"\)[^\n]*\n"
+        r".*?"
+        r"^        \}\n", re.S | re.M)
+    ss2, n = pat.subn("", ss, count=1)
+    assert n == 1, "AboutFragment LICENSE 读取块没匹配到"
+    ss = ss2
+    # 4) 常量与只为 license 存在的 import
+    ss = ss.replace("        private const val LICENSE_COLLAPSED_MAX_LINES = 8\n", "", 1)
+    ss = ss.replace("import android.text.util.Linkify\n", "", 1)
+    ss = ss.replace("import androidx.core.view.doOnPreDraw\n", "", 1)
+    assert "binding.license" not in ss and "LICENSE_COLLAPSED" not in ss
+    pp.write_text(ss)
+    print("[patch] AboutFragment 授权协议代码已删")
+_about_license()

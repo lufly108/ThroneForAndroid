@@ -1562,7 +1562,7 @@ class IflyConfigActivity : ThemedActivity() {
         IflyUi.noWindowTransition(this)
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
-        // 2.1.28 配置页 FrameLayout：右下悬浮圆钮 B 款叠加在列表上、底栏上方
+        // 配置页根布局（2.1.29 加号已移右上角，不再右下悬浮）
         val root = FrameLayout(this).apply { background = IflyUi.pageBackground() }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1582,7 +1582,22 @@ class IflyConfigActivity : ThemedActivity() {
             setTextColor(IflyUi.TEXT)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
+        // 2.1.29 加号放右上角（老板定版）：标题行右侧渐变圆钮，点开仍是添加菜单
+        head.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ifly_plus)
+            setColorFilter(Color.WHITE)
+            background = IflyUi.gradient(999, this@IflyConfigActivity)
+            elevation = IflyUi.dp(this@IflyConfigActivity, 6).toFloat()
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 13), IflyUi.dp(this@IflyConfigActivity, 13),
+                IflyUi.dp(this@IflyConfigActivity, 13), IflyUi.dp(this@IflyConfigActivity, 13))
+            contentDescription = "添加节点"
+            layoutParams = LinearLayout.LayoutParams(
+                IflyUi.dp(this@IflyConfigActivity, 48), IflyUi.dp(this@IflyConfigActivity, 48))
+            setOnClickListener { showAddMenu() }
+        })
         content.addView(head)
+        // 2.1.29 默认分组命名 SSTP：进配置页先对齐，标签直接显示 SSTP
+        IflyChain.ensureSstpGroup()
 
         // 分组标签（横向滚动，切换不重建整页）
         val tabScroll = android.widget.HorizontalScrollView(this).apply {
@@ -1668,24 +1683,6 @@ class IflyConfigActivity : ThemedActivity() {
         column.addView(content)
         column.addView(IflyUi.bottomNav(this, 2))
         root.addView(column)
-        // B 款悬浮圆钮（老板选定）：主题渐变圆 + 白加号，右下、底栏上方不遮挡
-        root.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_ifly_plus)
-            setColorFilter(Color.WHITE)
-            background = IflyUi.gradient(999, this@IflyConfigActivity)
-            elevation = IflyUi.dp(this@IflyConfigActivity, 10).toFloat()
-            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 16),
-                IflyUi.dp(this@IflyConfigActivity, 16), IflyUi.dp(this@IflyConfigActivity, 16))
-            contentDescription = "添加节点"
-            layoutParams = FrameLayout.LayoutParams(
-                IflyUi.dp(this@IflyConfigActivity, 60), IflyUi.dp(this@IflyConfigActivity, 60)
-            ).apply {
-                gravity = Gravity.BOTTOM or Gravity.END
-                marginEnd = IflyUi.dp(this@IflyConfigActivity, 20)
-                bottomMargin = IflyUi.dp(this@IflyConfigActivity, 104)
-            }
-            setOnClickListener { showAddMenu() }
-        })
         setContentView(root)
         renderNodes()
         handleImportTexts(intent)
@@ -1804,7 +1801,7 @@ class IflyConfigActivity : ThemedActivity() {
             }
             listBox.removeAllViews()
             if (list.isEmpty()) {
-                listBox.addView(IflyUi.muted(this, "没有节点，点右下 + 添加").apply {
+                listBox.addView(IflyUi.muted(this, "没有节点，点右上 + 添加").apply {
                     setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, 0)
                 })
             }
@@ -2768,7 +2765,7 @@ class IflyParticleFlowView(ctx: Context) : View(ctx) {
         paint.style = Paint.Style.STROKE
         paint.color = flowColor
         paint.alpha = 90 + (level * 90).toInt()
-        paint.strokeWidth = 4.5f // 2.1.28 粒子加粗
+        paint.strokeWidth = 7f // 2.1.29 粒子再加粗（老板：还可以加粗一点）
         canvas.drawPath(path, paint)
         paint.style = Paint.Style.FILL
         val count = 22
@@ -2779,9 +2776,9 @@ class IflyParticleFlowView(ctx: Context) : View(ctx) {
             val tw = 0.5f + 0.5f * kotlin.math.sin(phase * 4f + i * 1.7f).toFloat()
             paint.color = flowColor
             paint.alpha = (90 + 140 * tw).toInt().coerceIn(0, 255)
-            canvas.drawCircle(px, py, (3.2f + 4.2f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (4.8f + 6.2f * tw) * (0.7f + level * 0.6f), paint)
             paint.alpha = (paint.alpha * 0.30f).toInt()
-            canvas.drawCircle(px, py, (7f + 7f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (10f + 10f * tw) * (0.7f + level * 0.6f), paint)
         }
         paint.alpha = 255
     }
@@ -3190,7 +3187,7 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
         paint.strokeWidth = height * 0.10f
         canvas.drawPath(path, paint)
         paint.alpha = if (active) 200 else 100
-        paint.strokeWidth = 4f // 2.1.28 粒子加粗
+        paint.strokeWidth = 6f // 2.1.29 粒子再加粗（与网络速度同步）
         canvas.drawPath(path, paint)
         // 流动粒子：沿波浪从左到右，大小/透明度随相位呼吸
         paint.style = Paint.Style.FILL
@@ -3202,18 +3199,17 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
             val tw = 0.5f + 0.5f * kotlin.math.sin(phase * 4f + i * 1.7f).toFloat()
             paint.color = lerpColor(IflyUi.GRAD_A, IflyUi.GRAD_B, t)
             paint.alpha = ((if (active) 140 else 70) + 100 * tw).toInt().coerceIn(0, 255)
-            canvas.drawCircle(px, py, (2.8f + 3.8f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (4.2f + 5.4f * tw) * (0.7f + level * 0.6f), paint)
             paint.alpha = (paint.alpha * 0.35f).toInt()
-            canvas.drawCircle(px, py, (6f + 7f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (9f + 10f * tw) * (0.7f + level * 0.6f), paint)
         }
         paint.alpha = 255
     }
 }
 
 /**
- * 动态出站图（2.1.23，参考 bowel）：深色卡内点阵世界地图 + 城市节点 +
- * 上海出发的弧线与流动粒子。未连接静态微光，连接后粒子按速率流动。
- * 基础框架由 Groq 生成，陆地轮廓/缓存/生命周期整合时细化。
+ * 动态出站图（2.1.29 老板选定 B 粒子地图）：密集青色光粒子拼大陆，
+ * 亮粒子从上海汇聚流向出口，出口国家动态跟随节点。未连接静态，连接后流动。
  */
 class IflyOutboundMapView(ctx: Context) : View(ctx) {
     var accentColor: Int = Color.parseColor("#38BDF8")
@@ -3230,6 +3226,7 @@ class IflyOutboundMapView(ctx: Context) : View(ctx) {
         color = Color.argb(200, 226, 240, 255); textAlign = Paint.Align.CENTER
     }
     private var dots = FloatArray(0)
+    private var dotSeeds = FloatArray(0) // 每颗陆地粒子的闪烁相位种子
     private var active = false
     private var speed = 0f // 粒子每帧 t 增量，0=静止
     private var phase = 0f
@@ -3321,17 +3318,23 @@ class IflyOutboundMapView(ctx: Context) : View(ctx) {
             0f, 0f, w.toFloat(), h.toFloat(),
             intArrayOf(Color.parseColor("#0B1526"), Color.parseColor("#14263F")),
             null, android.graphics.Shader.TileMode.CLAMP)
-        val pts = ArrayList<Float>(1200)
+        // B 粒子地图：步长 2.4 度密排（约三千颗），大陆由光粒子拼成
+        val pts = ArrayList<Float>(6000)
+        val seeds = ArrayList<Float>(3000)
         var lon = -168.0
         while (lon <= 188.0) {
             var lat = 76.0
             while (lat >= -58.0) {
-                if (isLand(lat, lon)) { pts.add(xOf(lon)); pts.add(yOf(lat)) }
-                lat -= 3.6
+                if (isLand(lat, lon)) {
+                    pts.add(xOf(lon)); pts.add(yOf(lat))
+                    seeds.add(((lon * 12.9898 + lat * 78.233) % 6.283).toFloat())
+                }
+                lat -= 2.4
             }
-            lon += 3.6
+            lon += 2.4
         }
         dots = FloatArray(pts.size) { pts[it] }
+        dotSeeds = FloatArray(seeds.size) { seeds[it] }
     }
 
     override fun onAttachedToWindow() {
@@ -3366,58 +3369,52 @@ class IflyOutboundMapView(ctx: Context) : View(ctx) {
         val density = resources.displayMetrics.density
         val radius = 26f * density
         canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, bgPaint)
-        dotPaint.color = accentColor; dotPaint.alpha = if (active) 110 else 70
+        // 陆地粒子：青色密排，连接后逐颗微闪（B 粒子地图定版色）
+        dotPaint.color = Color.parseColor("#2DD4BF")
         var i = 0
-        val dr = 1.15f * density
-        while (i + 1 < dots.size) { canvas.drawCircle(dots[i], dots[i + 1], dr, dotPaint); i += 2 }
+        var di = 0
+        val dr = 1.5f * density
+        while (i + 1 < dots.size) {
+            val tw = if (active)
+                0.55f + 0.45f * kotlin.math.sin(phase * 12.56f + dotSeeds[di]).toFloat()
+            else 0.8f
+            dotPaint.alpha = (70 + 130 * tw).toInt().coerceIn(0, 255)
+            canvas.drawCircle(dots[i], dots[i + 1], dr, dotPaint)
+            i += 2; di++
+        }
         val ox = xOf(origin.third); val oy = yOf(origin.second)
         labelPaint.textSize = 11f * density
-        // 背景城市微光点（不画弧线，主弧线只飞出口）
-        for (city in cities) {
-            haloPaint.color = accentColor; haloPaint.alpha = 36
-            canvas.drawCircle(xOf(city.third), yOf(city.second), 4f * density, haloPaint)
-        }
         val ex = xOf(exitCity.third); val ey = yOf(exitCity.second)
         val mx = (ox + ex) / 2f
         val dist = Math.hypot((ex - ox).toDouble(), (ey - oy).toDouble()).toFloat()
         val cy = minOf(oy, ey) - dist * 0.42f - 10f * density
-        val path = android.graphics.Path()
-        path.moveTo(ox, oy); path.quadTo(mx, cy, ex, ey)
-        // 地球弧线：辉光层 + 主线，连接后更亮
-        curvePaint.color = accent2Color
-        curvePaint.alpha = if (active) 80 else 40
-        curvePaint.strokeWidth = 5f * density
-        canvas.drawPath(path, curvePaint)
-        curvePaint.color = accentColor
-        curvePaint.alpha = if (active) 230 else 120
-        curvePaint.strokeWidth = 1.8f * density
-        canvas.drawPath(path, curvePaint)
-        // 流量光点沿弧线飞向出口
+        // 亮粒子汇聚流向出口（不画弧线，粒子本身成流，越近出口越大越亮）
         if (active) {
-            particlePaint.color = Color.WHITE
-            for (k in 0 until 5) {
-                val t = (phase + k / 5f) % 1f
+            for (k in 0 until 26) {
+                val t = (phase + k / 26f) % 1f
                 val u = 1f - t
                 val px = u * u * ox + 2 * u * t * mx + t * t * ex
                 val py = u * u * oy + 2 * u * t * cy + t * t * ey
-                particlePaint.alpha = (90 + 160 * kotlin.math.sin(t * Math.PI)).toInt()
-                canvas.drawCircle(px, py, 2.6f * density, particlePaint)
-                particlePaint.alpha = 60
-                canvas.drawCircle(px, py, 5.5f * density, particlePaint)
+                val glow = kotlin.math.sin(t * Math.PI).toFloat()
+                particlePaint.color = Color.parseColor("#99F6E4")
+                particlePaint.alpha = (60 + 170 * glow).toInt().coerceIn(0, 255)
+                canvas.drawCircle(px, py, (1.6f + 2.2f * t) * density, particlePaint)
+                particlePaint.alpha = (36 * glow).toInt()
+                canvas.drawCircle(px, py, (4.5f + 4f * t) * density, particlePaint)
             }
         }
         // 出口脉冲光圈 + 国家标签（动态）
         val pulse = 0.5f + 0.5f * kotlin.math.sin(phase * 12.56f).toFloat()
-        haloPaint.color = accentColor
+        haloPaint.color = Color.parseColor("#F59E0B")
         haloPaint.alpha = if (active) (60 + 60 * pulse).toInt() else 45
         canvas.drawCircle(ex, ey, (9f + 5f * pulse) * density, haloPaint)
         cityPaint.color = Color.WHITE
         canvas.drawCircle(ex, ey, 3.2f * density, cityPaint)
         labelPaint.color = Color.argb(235, 255, 255, 255)
         canvas.drawText(exitLabel, ex, ey - 14f * density, labelPaint)
-        haloPaint.color = accent2Color; haloPaint.alpha = if (active) 90 else 50
+        haloPaint.color = Color.parseColor("#2DD4BF"); haloPaint.alpha = if (active) 90 else 50
         canvas.drawCircle(ox, oy, 9f * density, haloPaint)
-        cityPaint.color = accent2Color
+        cityPaint.color = Color.WHITE
         canvas.drawCircle(ox, oy, 3.4f * density, cityPaint)
         labelPaint.color = Color.argb(200, 226, 240, 255)
         canvas.drawText(origin.first, ox, oy + 16f * density, labelPaint)
