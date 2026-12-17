@@ -1042,8 +1042,7 @@ class IflyHomeActivity : ThemedActivity() {
         notesView = IflyParticleGlobeView(this).apply {
             contentDescription = "出站粒子地球"
             layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            }
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val waveBadge = FrameLayout(this).apply {
             background = IflyUi.rounded(android.graphics.Color.parseColor("#0B2A3A"), 18, this@IflyHomeActivity) // 2.1.36 深海底色与粒子地球一体
