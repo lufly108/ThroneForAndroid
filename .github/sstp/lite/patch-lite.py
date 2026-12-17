@@ -379,12 +379,10 @@ def _about():
     if "energy_by_right_align" not in ss:
         ss = pp.read_text()
         ss = ss.replace("import android.view.ViewGroup\n", "import android.view.Gravity\nimport android.view.ViewGroup\nimport android.widget.TextView\n", 1)
-        anchor = "    class AboutContent : MaterialAboutFragment() {\n"
-        assert anchor in ss, "AboutContent 锚点没找到"
-        insert = anchor + """
-        // energy_by_right_align
-        override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-            super.onViewCreated(view, savedInstanceState)
+        anchor = ("        override fun onViewCreated(view: View, savedInstanceState: Bundle?) {\n"
+                  "            super.onViewCreated(view, savedInstanceState)\n")
+        assert anchor in ss, "AboutContent onViewCreated 锚点没找到"
+        insert = anchor + """            // energy_by_right_align
             fun walkLater() {
                 fun walk(v: View) {
                     if (v is TextView && v.text?.toString() == "By·琳皓") {
@@ -398,7 +396,6 @@ def _about():
             view.post { walkLater() }
             view.postDelayed({ walkLater() }, 300)
             view.postDelayed({ walkLater() }, 800)
-        }
 """
         ss = ss.replace(anchor, insert, 1)
         pp.write_text(ss)
