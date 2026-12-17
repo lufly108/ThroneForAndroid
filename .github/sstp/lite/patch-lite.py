@@ -367,7 +367,8 @@ def _about():
         "                        .outline(true)\n"
         "                        .addItem(\n"
         "                            MaterialAboutActionItem.Builder()\n"
-        "                                .text(\"没有动态的日子 都在努力上班\")\n"
+        "                                .text(\"没有动态的日子 都在努力的做牛马。\")\n"
+        "                                .subText(\"By·琳皓\")\n"
         "                                .build())\n"
         "                        .build())\n"
         "                .build()\n"
@@ -787,3 +788,27 @@ _replace(
     }""",
     "ifly_settings_dialog_theme_v30",
 )
+
+
+# --- 2.1.38 通知栏/磁贴图标改 Energy 石图标（老板定版）---
+# 原 ic_throne_tile 是王冠，通知栏没跟桌面石图标同步。石单色剪影 PNG
+# 落 drawable-nodpi，服务通知+磁贴都指它；lite 通知在 SstpLite.kt 同步。
+def _notif_stone():
+    import shutil
+    src = pathlib.Path(".github/sstp/lite/ic_energy_stone.png")
+    assert src.exists(), "ic_energy_stone.png 缺失"
+    dst_dir = pathlib.Path("app/src/main/res/drawable-nodpi")
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy(src, dst_dir / "ic_energy_stone.png")
+    for rel in ("app/src/main/java/io/nekohasekai/sagernet/bg/ServiceNotification.kt",
+                "app/src/main/java/io/nekohasekai/sagernet/bg/TileService.kt"):
+        pp = pathlib.Path(rel)
+        ss = pp.read_text()
+        if "ic_energy_stone" in ss:
+            print(f"[patch] {rel} 已是石图标，跳过")
+            continue
+        assert "R.drawable.ic_throne_tile" in ss, f"{rel} 没找到 ic_throne_tile"
+        pp.write_text(ss.replace("R.drawable.ic_throne_tile",
+                                 "R.drawable.ic_energy_stone"))
+        print(f"[patch] {rel} 通知/磁贴图标 -> Energy 石")
+_notif_stone()

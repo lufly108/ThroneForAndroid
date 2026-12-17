@@ -753,7 +753,7 @@ class SstpLiteVpnService : VpnService() {
         return androidx.core.app.NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("Energy")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(io.nekohasekai.sagernet.R.drawable.ic_energy_stone) // 2.1.38 通知栏 Energy 石图标
             .setContentIntent(pi)
             .setOngoing(true)
             .build()
@@ -820,8 +820,10 @@ class SstpLiteActivity : ThemedActivity() {
         })
         for (e in fronts) {
             frontBox.addView(nodeRow(e, e.displayType(), e.id == IflyChain.frontId(this)) {
+                // 2.1.38 老板定版：链式页选节点只保存，不自动连接/重连，点电源才连
                 IflyChain.prefs(this).edit().putLong("chain_front", e.id).apply()
                 syncLists(force = true)
+                Toast.makeText(this, "已选前置，点电源连接", Toast.LENGTH_SHORT).show()
             })
         }
         val landings = sortedNodes(IflyChain.landings())
@@ -831,8 +833,10 @@ class SstpLiteActivity : ThemedActivity() {
         for (e in landings) {
             landBox.addView(nodeRow(e, e.displayAddress().ifEmpty { "SSTP" },
                 e.id == IflyChain.landingId(this)) {
+                // 2.1.38 老板定版：链式页选节点只保存，不自动连接/重连，点电源才连
                 IflyChain.prefs(this).edit().putLong("chain_landing", e.id).apply()
                 syncLists(force = true)
+                Toast.makeText(this, "已选落地，点电源连接", Toast.LENGTH_SHORT).show()
             })
         }
     }
@@ -1022,9 +1026,12 @@ class SstpLiteActivity : ThemedActivity() {
 
     private fun refreshStatus() {
         val st = io.nekohasekai.sagernet.database.DataStore.serviceState
+        // 2.1.38 进链式页不自动连接，状态按实际运行模式显示（单节点运行不冒充链式）
         statusChip.text = when {
-            st.connected -> "链式已连接"
-            st.started -> "链式连接中…"
+            st.connected && IflyChain.actualMode() == 0 -> "链式已连接"
+            st.connected -> "Energy 已连接"
+            st.started && IflyChain.actualMode() == 0 -> "链式连接中…"
+            st.started -> "Energy 连接中…"
             else -> "未连接"
         }
         if (::powerFrame.isInitialized) IflyUi.setRingActive(powerFrame, st.connected || st.started)

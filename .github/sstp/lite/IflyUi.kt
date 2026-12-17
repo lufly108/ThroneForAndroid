@@ -1824,6 +1824,7 @@ class IflyConfigActivity : ThemedActivity() {
                 }
                 row("速度测试") { showSpeedTest() }
                 row("删除重复") { deleteDuplicates() }
+                row("删除不可用") { deleteUnavailable() }
                 val widthPx = IflyUi.dp(act, 184)
                 popup.contentView = box
                 popup.width = widthPx
@@ -2324,6 +2325,20 @@ class IflyConfigActivity : ThemedActivity() {
             }
         }
         handler.post(poll)
+    }
+
+    /** 删除不可用（2.1.38 老板定版）：当前分组测速超时（latency<0）的节点，
+     *  自动清除开关对自建分组不生效，手动一键清；链式配置不删。 */
+    private fun deleteUnavailable() {
+        val bad = members().filter { it.latency < 0 && it.type != "chain" }
+        if (bad.isEmpty()) {
+            Toast.makeText(this, "没有不可用节点，先全部测速", Toast.LENGTH_SHORT).show(); return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("删除不可用")
+            .setMessage("删除 ${bad.size} 个测速超时的节点？")
+            .setPositiveButton("删除") { _, _ -> deleteNodes(bad.map { it.id }) }
+            .setNegativeButton("取消", null).show().also { IflyUi.styleDialog(it) }
     }
 
     /** 删除重复项（2.1.23）：同类型+同 IP:端口去重，保留延迟最低、其次最新。 */
