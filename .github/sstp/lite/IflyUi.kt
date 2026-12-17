@@ -909,7 +909,6 @@ class IflyHomeActivity : ThemedActivity() {
     private val downHistory = ArrayDeque<Float>()
     private var inRefresh = false
     private lateinit var notesView: IflyParticleGlobeView
-    private lateinit var outboundMap: IflyOutboundMapView
     private val swipe by lazy { IflyUi.SwipeNav(this, 0) }
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (swipe.onTouch(ev)) return true
@@ -1044,13 +1043,10 @@ class IflyHomeActivity : ThemedActivity() {
             contentDescription = "出站粒子地球"
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            ).apply {
-                val pad = IflyUi.dp(this@IflyHomeActivity, 5)
-                setMargins(pad, pad, pad, pad)
             }
         }
         val waveBadge = FrameLayout(this).apply {
-            background = IflyUi.rounded(IflyUi.LIGHT, 18, this@IflyHomeActivity)
+            background = IflyUi.rounded(android.graphics.Color.parseColor("#0B2A3A"), 18, this@IflyHomeActivity) // 2.1.36 深海底色与粒子地球一体
             layoutParams = LinearLayout.LayoutParams(
                 IflyUi.dp(this@IflyHomeActivity, 52), IflyUi.dp(this@IflyHomeActivity, 52)
             ).apply { marginEnd = IflyUi.dp(this@IflyHomeActivity, 12) }
@@ -1122,27 +1118,7 @@ class IflyHomeActivity : ThemedActivity() {
             }
         }
         statusCard.addView(singlePill)
-        // 2.1.25 老板确认：出站图与连接卡对调，出站图在上、连接卡在下
-
-        // 动态出站图（2.1.24 老板定版）：不要「出站」二字，图铺满整个卡片框
-        val mapCard = IflyUi.card(this).apply {
-            setPadding(0, 0, 0, 0)
-            clipToOutline = true
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: android.graphics.Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height,
-                        IflyUi.dp(this@IflyHomeActivity, 26).toFloat())
-                }
-            }
-        }
-        outboundMap = IflyOutboundMapView(this).apply {
-            accentColor = IflyUi.GRAD_A; accent2Color = IflyUi.BLUE
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 170))
-            contentDescription = "动态地图"
-        }
-        mapCard.addView(outboundMap)
-        content.addView(mapCard)
+        // 2.1.36 老板定版：删顶部出站图，状态卡直接在模式切换下
         content.addView(statusCard)
 
         // 网络速度卡（2.1.28 老板定版预览）：深海极光底图 + 下载上/上传下，
@@ -1578,12 +1554,6 @@ class IflyHomeActivity : ThemedActivity() {
         if (::upSpark.isInitialized) upSpark.setLevel(upRateNow)
         if (::downSpark.isInitialized) downSpark.setLevel(downRateNow)
         if (::notesView.isInitialized) notesView.setLevel(upRateNow + downRateNow)
-        if (::outboundMap.isInitialized) {
-            outboundMap.setExit(shown?.displayName() ?: liteNode?.name ?: "",
-                shown?.displayAddress() ?: liteNode?.host ?: "")
-            outboundMap.setActive(
-                state.connected || state.started || running, upRateNow + downRateNow)
-        }
         val sinceMs = when {
             connectedSince > 0 -> connectedSince
             running -> try { JSONObject(Mobile.sstpLiteStats()).optLong("since") * 1000 } catch (_: Throwable) { 0L }
@@ -1787,7 +1757,8 @@ class IflyConfigActivity : ThemedActivity() {
                         setOnClickListener { popup.dismiss(); action() }
                     })
                 }
-                row("测速") {
+                row("更新订阅") { updateSubscription() }
+                row("全部测速") {
                     val st = try { io.nekohasekai.sagernet.ui.test.TestSessionClient.state.value } catch (_: Throwable) { null }
                     if (st?.running == true) {
                         Toast.makeText(act,
@@ -1802,7 +1773,6 @@ class IflyConfigActivity : ThemedActivity() {
                     }
                 }
                 row("速度测试") { showSpeedTest() }
-                row("更新订阅") { updateSubscription() }
                 row("删除重复") { deleteDuplicates() }
                 val widthPx = IflyUi.dp(act, 184)
                 popup.contentView = box
@@ -3439,11 +3409,12 @@ class IflyParticleGlobeView(ctx: Context) : View(ctx) {
         if (width == 0 || height == 0) return
         val density = resources.displayMetrics.density
         val cx = width / 2f; val cy = height / 2f
-        val r = minOf(width, height) / 2f - 2f * density
-        // 深海圆底 + 细描边
+        val r = minOf(width, height) / 2f - 1f * density
+        // 深海底色铺满图标框（与外框底色一体）+ 地球细描边
         paint.style = Paint.Style.FILL
         paint.color = Color.parseColor("#0B2A3A"); paint.alpha = 255
-        canvas.drawCircle(cx, cy, r, paint)
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(),
+            18f * density, 18f * density, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.2f * density
         paint.color = Color.parseColor("#2DD4BF"); paint.alpha = 90
