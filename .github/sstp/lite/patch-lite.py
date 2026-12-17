@@ -549,6 +549,22 @@ patch(
     "IflyDisclaimerActivity",
 )
 
+# 2.1.40 更换背景图二级页 Activity
+patch(
+    "app/src/main/AndroidManifest.xml",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyDisclaimerActivity"
+            android:configChanges="uiMode"
+            android:label="免责声明" />
+""",
+    """        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyBackgroundActivity"
+            android:configChanges="uiMode"
+            android:label="更换背景图" />
+""",
+    "IflyBackgroundActivity",
+)
+
 # 子页工具栏：汉堡图标（抽屉已锁、点了没用）改返回箭头，点击走逐页返回
 _replace(
     "app/src/main/java/io/nekohasekai/sagernet/ui/ToolbarFragment.kt",
