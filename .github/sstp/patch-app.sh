@@ -147,7 +147,7 @@ import pathlib as _pl
 _nb = _pl.Path('nb4a.properties')
 if _nb.exists():
     _t = _nb.read_text()
-    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.23', _t)
+    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.24', _t)
     _t = re.sub(r'VERSION_CODE=.*', 'VERSION_CODE=123', _t)
     _nb.write_text(_t)
 s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)

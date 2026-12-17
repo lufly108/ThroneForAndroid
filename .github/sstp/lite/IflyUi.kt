@@ -280,19 +280,45 @@ object IflyUi {
         }
     }
 
-    /** 切换时内容区轻微上浮淡入（不含底栏，底栏固定不动）。 */
+    // 2.1.24 切页闪屏根治：旧版窗口淡入淡出(0->1/1->0)与内容 alpha 0.35
+    // 双重淡化，中间帧两页半透明叠加透出窗口纯色底 = 闪屏/重影；
+    // 且 riseContent 被 bottomNav 与 onResume/replayNav 调两次，第二次
+    // 把 alpha 重置回 0.35 再闪一下。改法：窗口零动画瞬间切换（两页
+    // 始终不透明），内容只做微上浮不碰 alpha，底栏胶囊照常滑动；
+    // riseContent 加时间窗防重，同一切换只播一次。
+    private var lastRiseAt = 0L
+    private var lastRiseActivity: java.lang.ref.WeakReference<Activity>? = null
+    /** 切换时内容区轻微上浮（不含底栏，底栏固定；全程不透明防闪屏）。 */
     private fun riseContent(activity: Activity) {
         try {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (lastRiseActivity?.get() === activity && now - lastRiseAt < PAGE_MS) return
+            lastRiseAt = now
+            lastRiseActivity = java.lang.ref.WeakReference(activity)
             val root = (activity.findViewById<ViewGroup>(android.R.id.content))
                 ?.getChildAt(0) as? ViewGroup ?: return
-            // 内容区 = 根容器第一个子 View（底栏在后），取不到就放弃不崩
             val content = if (root.childCount > 0) root.getChildAt(0) else return
             content.animate().cancel()
-            content.alpha = 0.35f
-            content.translationY = dp(activity, 14).toFloat()
-            content.animate().alpha(1f).translationY(0f).setDuration(PAGE_MS)
+            content.alpha = 1f
+            content.translationY = dp(activity, 10).toFloat()
+            content.animate().translationY(0f).setDuration(180L)
                 .setInterpolator(navInterpolator()).start()
         } catch (e: Throwable) { log("riseContent", e) }
+    }
+
+    /** 窗口零转场：新旧页瞬间替换、全程不透明，不给闪屏留中间帧。 */
+    fun noWindowTransition(activity: Activity) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                activity.overridePendingTransition(0, 0)
+            }
+        } catch (e: Throwable) { log("noWindowTransition", e) }
     }
 
     /** 页面恢复时（CLEAR_TOP 复用旧页）补播胶囊滑动；无待播则归位选中。 */
@@ -475,7 +501,8 @@ object IflyUi {
         activity.startActivity(Intent(activity, cls).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         })
-        activity.overridePendingTransition(R.anim.ifly_fade_in, R.anim.ifly_fade_out)
+        // 2.1.24: 不再窗口淡入淡出（闪屏根源），瞬间切换+胶囊滑动+内容微上浮
+        noWindowTransition(activity)
     }
 
     /**
@@ -932,15 +959,22 @@ class IflyHomeActivity : ThemedActivity() {
         statusCard.addView(singlePill)
         content.addView(statusCard)
 
-        // 动态出站图（2.1.23 参考 bowel）：点阵地图+弧线粒子，状态/速率驱动
-        val mapCard = IflyUi.card(this)
-        mapCard.addView(IflyUi.sectionHeader(this, R.drawable.ic_ifly_global, "出站"))
+        // 动态出站图（2.1.24 老板定版）：不要「出站」二字，图铺满整个卡片框
+        val mapCard = IflyUi.card(this).apply {
+            setPadding(0, 0, 0, 0)
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height,
+                        IflyUi.dp(this@IflyHomeActivity, 26).toFloat())
+                }
+            }
+        }
         outboundMap = IflyOutboundMapView(this).apply {
             accentColor = IflyUi.GRAD_A; accent2Color = IflyUi.BLUE
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 150)
-            ).apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 12) }
-            contentDescription = "出站地图"
+                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 170))
+            contentDescription = "动态地图"
         }
         mapCard.addView(outboundMap)
         content.addView(mapCard)
@@ -1506,7 +1540,8 @@ class IflyConfigActivity : ThemedActivity() {
         content.addView(trafficBox)
         renderTraffic()
 
-        // 操作栏：测速 / 速度测试 / 连接最快 / 删除不可用（测完自动排序，无手动排序按钮）
+        // 操作栏（2.1.24 合并）：测速主按钮 + 测速菜单（速度测试/删除重复），
+        // 删「连接最快」「删除不可用」，单行不挤；actBtns[0]=测速供 tick 进度
         val actRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, IflyUi.dp(this@IflyConfigActivity, 10))
@@ -1536,17 +1571,22 @@ class IflyConfigActivity : ThemedActivity() {
                     Toast.LENGTH_SHORT).show()
             }
         }
-        actBtn("速度测试") { showSpeedTest() }
-        actBtn("连接最快") { connectFastest() }
-        content.addView(actRow)
-        // 第二行：删除重复 / 删除不可用
-        val actRow2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, IflyUi.dp(this@IflyConfigActivity, 10))
+        actBtn("测速菜单 ▾") {
+            val anchor = actBtns.getOrNull(1) ?: return@actBtn
+            android.widget.PopupMenu(this, anchor).apply {
+                menu.add(0, 1, 0, "速度测试")
+                menu.add(0, 2, 1, "删除重复")
+                setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        1 -> { showSpeedTest(); true }
+                        2 -> { deleteDuplicates(); true }
+                        else -> false
+                    }
+                }
+                show()
+            }
         }
-        actBtn("删除重复", actRow2) { deleteDuplicates() }
-        actBtn("删除不可用", actRow2) { deleteUnavailable() }
-        content.addView(actRow2)
+        content.addView(actRow)
         paintActBtns()
 
         // 节点列表（卡内滚动）
@@ -1668,7 +1708,7 @@ class IflyConfigActivity : ThemedActivity() {
         try {
             val list = members()
             val selected = io.nekohasekai.sagernet.database.DataStore.selectedProxy
-            val sig = list.joinToString(",") { "${it.id}:${it.latency}" }
+            val sig = list.joinToString(",") { "${it.id}:${it.latency}:${it.dlSpeed}" }
             if (onlyLatency && sig == lastLatencySig) return
             lastLatencySig = sig
             if (onlyLatency && listBox.childCount == list.size && list.isNotEmpty()) {
@@ -1712,6 +1752,7 @@ class IflyConfigActivity : ThemedActivity() {
                     })
                     addView(IflyUi.muted(this@IflyConfigActivity,
                         e.displayType() + e.displayAddress().let { if (it.isEmpty()) "" else " · $it" } +
+                            (e.dlSpeed?.takeIf { it.isNotBlank() }?.let { " · ↓$it" } ?: "") +
                             if (e.rx + e.tx > 0) " · ↓${IflyUi.formatBytes(e.rx)} ↑${IflyUi.formatBytes(e.tx)}" else "", 13f))
                 })
                 row.addView(TextView(this).apply {
@@ -1859,18 +1900,22 @@ class IflyConfigActivity : ThemedActivity() {
         val liveSpeed = IflyUi.muted(this, "", 14f).apply {
             setPadding(0, IflyUi.dp(this@IflyConfigActivity, 10), 0, 0)
         }
-        val rankText = IflyUi.muted(this, "", 13f).apply {
+        // 2.1.24 原版速度测试筛选后可点：排名行可点击直接选节点连接
+        val rankTitle = IflyUi.muted(this, "", 13f).apply {
             setPadding(0, IflyUi.dp(this@IflyConfigActivity, 12), 0, 0)
         }
+        val rankBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(progressText); box.addView(barBg); box.addView(counts)
         box.addView(liveName); box.addView(liveStage)
-        box.addView(liveSpeed); box.addView(rankText)
+        box.addView(liveSpeed); box.addView(rankTitle); box.addView(rankBox)
         fun fmtBps(bps: Double): String = when {
             bps >= 1_000_000 -> String.format("%.2f Mbps", bps / 1_000_000)
             bps >= 1_000 -> String.format("%.0f Kbps", bps / 1_000)
             else -> String.format("%.0f bps", bps)
         }
         var dismissed = false
+        var lastRankSig = ""
+        var speedSorted = false
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("速度测试 · $groupName")
             .setView(box)
@@ -1908,8 +1953,40 @@ class IflyConfigActivity : ThemedActivity() {
                         liveSpeed.text = ""
                     }
                     if (st.ranking.isNotEmpty()) {
-                        rankText.text = "最快：\n" + st.ranking.take(5).joinToString("\n") {
-                            "${it.name}  ↓${it.dlSpeed} ↑${it.ulSpeed}"
+                        rankTitle.text = "最快（点一行直接选这个节点）："
+                        val rsig = st.ranking.joinToString(",") { "${it.name}${it.dlSpeed}" }
+                        if (rsig != lastRankSig) {
+                            lastRankSig = rsig
+                            rankBox.removeAllViews()
+                            st.ranking.take(10).forEachIndexed { i, r ->
+                                rankBox.addView(TextView(this@IflyConfigActivity).apply {
+                                    text = "${i + 1}. ${r.name}  ↓${r.dlSpeed} ↑${r.ulSpeed}"
+                                    textSize = 15f; setTextColor(IflyUi.TEXT)
+                                    maxLines = 1
+                                    ellipsize = android.text.TextUtils.TruncateAt.END
+                                    background = IflyUi.rounded(IflyUi.CHIP, 14, this@IflyConfigActivity)
+                                    setPadding(IflyUi.dp(this@IflyConfigActivity, 12),
+                                        IflyUi.dp(this@IflyConfigActivity, 10),
+                                        IflyUi.dp(this@IflyConfigActivity, 12),
+                                        IflyUi.dp(this@IflyConfigActivity, 10))
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { topMargin = IflyUi.dp(this@IflyConfigActivity, 6) }
+                                    setOnClickListener {
+                                        val e = matchRanking(r.name ?: "", r.dlSpeed?.toString() ?: "")
+                                        if (e == null) Toast.makeText(this@IflyConfigActivity,
+                                            "没找到这个节点，关掉面板在列表里选",
+                                            Toast.LENGTH_SHORT).show()
+                                        else { selectAndConnect(e); dialog.dismiss() }
+                                    }
+                                })
+                            }
+                        }
+                        // 测完按下载速度排序配置页列表（只排一次，等 SSTP 结果写回）
+                        if (!st.running && st.total > 0 && !speedSorted && !IflyTest.copying) {
+                            speedSorted = true
+                            sortBySpeed(st.ranking.map { (it.name ?: "") to (it.dlSpeed?.toString() ?: "") })
                         }
                     }
                 } catch (_: Throwable) {}
@@ -1946,55 +2023,74 @@ class IflyConfigActivity : ThemedActivity() {
             .setNegativeButton("取消", null).show()
     }
 
-    private fun deleteUnavailable() {
-        val bad = members().filter { it.latency < 0 }
-        if (bad.isEmpty()) {
-            Toast.makeText(this, "没有不可用节点（先测速）", Toast.LENGTH_SHORT).show(); return
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("删除不可用")
-            .setMessage("删除 ${bad.size} 个超时节点？")
-            .setPositiveButton("删除") { _, _ -> deleteNodes(bad.map { it.id }) }
-            .setNegativeButton("取消", null).show()
+    /** 排名行匹配节点：先按名字，重名/临时链式名再按下载速度字符串对。 */
+    private fun matchRanking(name: String, dlSpeed: String):
+            io.nekohasekai.sagernet.database.ProxyEntity? {
+        val list = members()
+        val byName = list.filter { it.displayName() == name }
+        if (byName.size == 1) return byName[0]
+        val pool = if (byName.isNotEmpty()) byName else list
+        return pool.firstOrNull { !it.dlSpeed.isNullOrBlank() && it.dlSpeed == dlSpeed }
+            ?: byName.firstOrNull()
     }
 
-    private fun sortByLatency(silent: Boolean = false) {
+    private fun parseSpeedBps(text: String?): Double {
+        if (text.isNullOrBlank()) return -1.0
+        val num = Regex("[0-9]+(\.[0-9]+)?").find(text)?.value?.toDoubleOrNull() ?: return -1.0
+        val t = text.lowercase()
+        val mult = when {
+            "gbps" in t || "gbit" in t -> 1e9
+            "mbps" in t || "mbit" in t -> 1e6
+            "kbps" in t || "kbit" in t -> 1e3
+            "mb/s" in t -> 8e6
+            "kb/s" in t -> 8e3
+            "b/s" in t -> 8.0
+            else -> 1.0
+        }
+        return num * mult
+    }
+
+    /** 速度测试测完：按下载速度从快到慢排配置页列表（写回 userOrder）。 */
+    private fun sortBySpeed(ranking: List<Pair<String, String>>) {
         val list = members()
         if (list.isEmpty()) return
         Thread {
             try {
-                val sorted = list.sortedWith(compareBy(
-                    { if (it.latency > 0) 0 else 1 }, { if (it.latency > 0) it.latency else Int.MAX_VALUE }))
+                val rankOrder = ranking.mapNotNull { (name, dl) ->
+                    matchRanking(name, dl)?.id
+                }.distinct()
+                val byDl = list.filter { parseSpeedBps(it.dlSpeed) > 0 }
+                    .sortedByDescending { parseSpeedBps(it.dlSpeed) }.map { it.id }
+                val orderedIds = (if (byDl.size >= rankOrder.size) byDl else rankOrder)
+                if (orderedIds.isEmpty()) return@Thread
+                val rest = list.map { it.id }.filter { it !in orderedIds }
                 val dao = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
-                sorted.forEachIndexed { i, e -> dao.setUserOrder(e.id, i.toLong()) }
-            } catch (_: Throwable) {}
-            runOnUiThread {
-                lastLatencySig = ""; renderNodes()
-                Toast.makeText(this, "测速完成，已自动排序", Toast.LENGTH_SHORT).show()
-            }
+                (orderedIds + rest).forEachIndexed { i, id -> dao.setUserOrder(id, i.toLong()) }
+                runOnUiThread {
+                    lastLatencySig = ""; renderNodes()
+                    Toast.makeText(this, "已按下载速度排序，点节点即可选",
+                        Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) { IflyUi.log("sortBySpeed", e) }
         }.start()
     }
 
-    private fun connectFastest() {
-        val best = members().filter { it.latency > 0 }.minByOrNull { it.latency }
-        if (best == null) {
-            Toast.makeText(this, "没有测速结果，先测速", Toast.LENGTH_SHORT).show(); return
-        }
+    /** 速度测试面板点选节点：切单节点模式选中并连接（原连接最快逻辑）。 */
+    private fun selectAndConnect(best: io.nekohasekai.sagernet.database.ProxyEntity) {
         try {
             val st = io.nekohasekai.sagernet.database.DataStore.serviceState
             if ((st.started || st.connected) &&
                 io.nekohasekai.sagernet.database.DataStore.selectedProxy == best.id &&
                 IflyChain.connMode(this) == 1) {
-                Toast.makeText(this, "已连接最快: ${best.displayName()}", Toast.LENGTH_SHORT).show(); return
+                Toast.makeText(this, "已连接: ${best.displayName()}", Toast.LENGTH_SHORT).show(); return
             }
-            // 单节点直连：切到单节点模式，仪表盘电源与此一致
             IflyChain.setConnMode(this, 1)
             io.nekohasekai.sagernet.database.DataStore.selectedProxy = best.id
             if (st.started) {
                 IflyChain.switchingUntil = System.currentTimeMillis() + 4000
                 io.nekohasekai.sagernet.SagerNet.reloadService()
             } else IflyChain.startDirect(this)
-            Toast.makeText(this, "连接最快: ${best.displayName()} (${best.latency} ms)", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已选并连接: ${best.displayName()}", Toast.LENGTH_SHORT).show()
             renderNodes()
         } catch (e: Throwable) {
             Toast.makeText(this, "连接失败: ${e.message}", Toast.LENGTH_LONG).show()
@@ -2911,7 +3007,7 @@ class IflyOutboundMapView(ctx: Context) : View(ctx) {
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
         val density = resources.displayMetrics.density
-        val radius = 20f * density
+        val radius = 26f * density
         canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, bgPaint)
         dotPaint.color = accentColor; dotPaint.alpha = if (active) 110 else 70
         var i = 0
