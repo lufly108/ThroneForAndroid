@@ -147,8 +147,8 @@ import pathlib as _pl
 _nb = _pl.Path('nb4a.properties')
 if _nb.exists():
     _t = _nb.read_text()
-    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.29', _t)
-    _t = re.sub(r'VERSION_CODE=.*', 'VERSION_CODE=128', _t)
+    _t = re.sub(r'VERSION_NAME=.*', 'VERSION_NAME=2.1.30', _t)
+    _t = re.sub(r'VERSION_CODE=.*', 'VERSION_CODE=129', _t)
     _nb.write_text(_t)
 s = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)
 s = re.sub(r'(<string name="app_name_long"[^>]*>)[^<]*(</string>)', r'\g<1>Energy\g<2>', s)
@@ -199,16 +199,9 @@ print(f"[patch] Throne->Energy 共改 {count} 个文件")
 PYEOF
 
 
-# SSTP 建隧道慢：URL 测试默认超时 5s->20s，并发 10->3
-python3 <<'PYEOF'
-import pathlib
-p = pathlib.Path("app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt")
-s = p.read_text()
-s = s.replace('int("url_test_timeout_ms", 5000)', 'int("url_test_timeout_ms", 20000)')
-s = s.replace('int("test_concurrent", 10)', 'int("test_concurrent", 3)')
-p.write_text(s)
-print("[patch] URL 测试默认超时 20s / 并发 3")
-PYEOF
+# 2.1.30 测试参数定版（老板图）：超时 5000ms / 并发 10，即上游默认，
+# 不再改 SettingsRegistry；已存旧值由 IflyUi.load 一次性迁移覆盖
+echo "[patch] URL 测试超时 5000ms / 并发 10（上游默认）"
 
 cp "$HERE/lite/IflyUi.kt" "app/src/main/java/io/nekohasekai/sagernet/ui/IflyUi.kt"
 cp "$HERE/lite/SstpLite.kt" "app/src/main/java/io/nekohasekai/sagernet/ui/SstpLite.kt"

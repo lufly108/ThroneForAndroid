@@ -61,6 +61,104 @@ object IflyUi {
         MUTED = Color.parseColor(t.muted); CHIP = Color.parseColor(t.chip)
         LIGHT = Color.parseColor(t.light)
         GRAD_A = Color.parseColor(t.gradA); GRAD_B = Color.parseColor(t.gradB)
+        // 2.1.30 测试参数定版（老板图）：延迟测试超时 5000ms、并发 10。
+        // 覆盖安装会保留旧值，一次性迁移写入 DataStore 后不再覆盖老板改动。
+        try {
+            val prefs = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("test_params_v30", false)) {
+                io.nekohasekai.sagernet.database.DataStore.urlTestTimeoutMs = 5000
+                io.nekohasekai.sagernet.database.DataStore.testConcurrent = 10
+                prefs.edit().putBoolean("test_params_v30", true).apply()
+            }
+        } catch (e: Throwable) { log("testParamsV30", e) }
+    }
+
+    /** 2.1.30 设置/旧标签页主题统一（老板定版预览）：顶栏/底色/文字/图标/
+     *  开关跟随当前 Energy 主题，不再蓝色顶栏白底。子页与列表行异步生成，
+     *  调用方 post 再刷一次；只改颜色不改布局/点击。 */
+    fun styleLegacyPage(root: View) {
+        try {
+            load(root.context)
+            (root.context as? Activity)?.let { applyStatusBar(it) }
+            root.setBackgroundColor(BG)
+            fun entryName(v: View): String = try {
+                if (v.id != View.NO_ID) v.resources.getResourceEntryName(v.id) else ""
+            } catch (_: Throwable) { "" }
+            fun walk(v: View) {
+                when (v) {
+                    is com.google.android.material.appbar.AppBarLayout -> {
+                        v.setBackgroundColor(BG); v.elevation = 0f
+                    }
+                    is androidx.appcompat.widget.Toolbar -> {
+                        v.setBackgroundColor(BG)
+                        v.setTitleTextColor(TEXT)
+                        v.setSubtitleTextColor(MUTED)
+                        // 返回箭头 D 款自带浅圆底，不 tint；只处理标题文字
+                        for (i in 0 until v.childCount) {
+                            (v.getChildAt(i) as? TextView)?.setTextColor(TEXT)
+                        }
+                        return
+                    }
+                    is com.google.android.material.card.MaterialCardView -> {
+                        v.setCardBackgroundColor(CARD)
+                        v.strokeColor = CHIP
+                    }
+                    is android.widget.EditText -> {
+                        v.setTextColor(TEXT); v.setHintTextColor(MUTED)
+                        try { v.backgroundTintList =
+                            android.content.res.ColorStateList.valueOf(BLUE) } catch (_: Throwable) {}
+                    }
+                    is android.widget.CompoundButton -> {
+                        v.setTextColor(TEXT)
+                        try { v.buttonTintList = android.content.res.ColorStateList(
+                            arrayOf(intArrayOf(android.R.attr.state_checked),
+                                intArrayOf(-android.R.attr.state_checked)),
+                            intArrayOf(BLUE, MUTED)) } catch (_: Throwable) {}
+                    }
+                    is Button -> v.setTextColor(BLUE)
+                    is TextView -> {
+                        val name = entryName(v)
+                        v.setTextColor(when {
+                            name.contains("summary") || name.contains("subtitle") -> MUTED
+                            else -> TEXT
+                        })
+                    }
+                    is ImageView -> {
+                        val lp = v.layoutParams
+                        val w = if (lp != null && lp.width > 0) lp.width else v.width
+                        // 只染小图标（设置行图标约 24dp），大图/logo 不动
+                        if (w in 1..dp(v.context, 48)) v.setColorFilter(BLUE)
+                    }
+                    is androidx.recyclerview.widget.RecyclerView -> v.setBackgroundColor(BG)
+                    is ScrollView -> v.setBackgroundColor(BG)
+                    is android.widget.ListView -> v.setBackgroundColor(BG)
+                }
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(root)
+        } catch (e: Throwable) { log("styleLegacyPage", e) }
+    }
+
+    /** 2.1.30 旧页弹窗主题统一（设置里的延迟测试等弹窗）。 */
+    fun styleAnyDialog(dialog: android.app.Dialog) {
+        try {
+            load(dialog.context)
+            dialog.window?.setBackgroundDrawable(rounded(CARD, 24, dialog.context))
+            val decor = dialog.window?.decorView ?: return
+            fun walk(v: View) {
+                when (v) {
+                    is android.widget.EditText -> {
+                        v.setTextColor(TEXT); v.setHintTextColor(MUTED)
+                        try { v.backgroundTintList =
+                            android.content.res.ColorStateList.valueOf(BLUE) } catch (_: Throwable) {}
+                    }
+                    is Button -> v.setTextColor(BLUE)
+                    is TextView -> v.setTextColor(TEXT)
+                }
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(decor)
+        } catch (e: Throwable) { log("styleAnyDialog", e) }
     }
 
     fun saveTheme(ctx: Context, index: Int) {
@@ -810,7 +908,7 @@ class IflyHomeActivity : ThemedActivity() {
     private val upHistory = ArrayDeque<Float>()
     private val downHistory = ArrayDeque<Float>()
     private var inRefresh = false
-    private lateinit var notesView: IflyWaveBarsView
+    private lateinit var notesView: IflyParticleGlobeView
     private lateinit var outboundMap: IflyOutboundMapView
     private val swipe by lazy { IflyUi.SwipeNav(this, 0) }
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -941,8 +1039,9 @@ class IflyHomeActivity : ThemedActivity() {
         }
         chipRow.addView(latencyChip)
         leftCol.addView(chipRow)
-        // 出口国家图标位改放跳动波形音符，不再显示国家图标
-        notesView = IflyWaveBarsView(this).apply {
+        // 2.1.30 出站图标 A 粒子地球（老板选定）：青粒子大陆+橙光粒流向出口
+        notesView = IflyParticleGlobeView(this).apply {
+            contentDescription = "出站粒子地球"
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             ).apply {
@@ -1623,8 +1722,9 @@ class IflyConfigActivity : ThemedActivity() {
             setOnClickListener { showAddMenu() }
         })
         content.addView(head)
-        // 2.1.29 默认分组命名 SSTP：进配置页先对齐，标签直接显示 SSTP
-        IflyChain.ensureSstpGroup()
+        // 2.1.30 删除配置页 SSTP 分组（老板定版）：空的 SSTP 分组直接删，
+        // 有节点的分组不删防丢节点；当前分组被删则切到第一个剩余分组
+        cleanupEmptySstpGroup()
 
         // 分组标签（横向滚动，切换不重建整页）
         val tabScroll = android.widget.HorizontalScrollView(this).apply {
@@ -1702,6 +1802,7 @@ class IflyConfigActivity : ThemedActivity() {
                     }
                 }
                 row("速度测试") { showSpeedTest() }
+                row("更新订阅") { updateSubscription() }
                 row("删除重复") { deleteDuplicates() }
                 val widthPx = IflyUi.dp(act, 184)
                 popup.contentView = box
@@ -1752,6 +1853,26 @@ class IflyConfigActivity : ThemedActivity() {
             btn.background = IflyUi.rounded(if (sel) IflyUi.BLUE else IflyUi.CHIP, 999, this)
             btn.setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
         }
+    }
+
+    /** 2.1.30 删空 SSTP 分组：只删非订阅、名为 SSTP、且无节点的分组。 */
+    private fun cleanupEmptySstpGroup() {
+        try {
+            val dao = io.nekohasekai.sagernet.database.SagerDatabase.groupDao
+            val groups = io.nekohasekai.sagernet.database.GroupRepo.all()
+            if (groups.size <= 1) return
+            val target = groups.firstOrNull {
+                it.url.isEmpty() && it.name.trim().equals("SSTP", ignoreCase = true) &&
+                    io.nekohasekai.sagernet.database.ProfileManager.members(it.id).isEmpty()
+            } ?: return
+            val wasCurrent = currentGid() == target.id
+            dao.deleteById(target.id)
+            IflyChain.invalidate()
+            if (wasCurrent) {
+                val next = io.nekohasekai.sagernet.database.GroupRepo.all().firstOrNull()
+                if (next != null) io.nekohasekai.sagernet.database.GroupRepo.setCurrent(next.id)
+            }
+        } catch (e: Throwable) { IflyUi.log("cleanupSstpGroup", e) }
     }
 
     private fun renderTabs() {
@@ -2820,7 +2941,7 @@ class IflyParticleFlowView(ctx: Context) : View(ctx) {
         paint.style = Paint.Style.STROKE
         paint.color = flowColor
         paint.alpha = 90 + (level * 90).toInt()
-        paint.strokeWidth = 7f // 2.1.29 粒子再加粗（老板：还可以加粗一点）
+        paint.strokeWidth = 10f // 2.1.30 网络速度粒子加粗（老板纠正：是这里，不是出站图标）
         canvas.drawPath(path, paint)
         paint.style = Paint.Style.FILL
         val count = 22
@@ -2831,9 +2952,9 @@ class IflyParticleFlowView(ctx: Context) : View(ctx) {
             val tw = 0.5f + 0.5f * kotlin.math.sin(phase * 4f + i * 1.7f).toFloat()
             paint.color = flowColor
             paint.alpha = (90 + 140 * tw).toInt().coerceIn(0, 255)
-            canvas.drawCircle(px, py, (4.8f + 6.2f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (7f + 8f * tw) * (0.7f + level * 0.6f), paint)
             paint.alpha = (paint.alpha * 0.30f).toInt()
-            canvas.drawCircle(px, py, (10f + 10f * tw) * (0.7f + level * 0.6f), paint)
+            canvas.drawCircle(px, py, (14f + 14f * tw) * (0.7f + level * 0.6f), paint)
         }
         paint.alpha = 255
     }
@@ -3258,6 +3379,128 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
             paint.alpha = (paint.alpha * 0.35f).toInt()
             canvas.drawCircle(px, py, (9f + 10f * tw) * (0.7f + level * 0.6f), paint)
         }
+        paint.alpha = 255
+    }
+}
+
+/**
+ * 2.1.30 出站图标 A 粒子地球（老板选定预览）：深海圆底上青色粒子拼大陆，
+ * 橙色光粒沿弧线从本地流向出口点，出口呼吸发光。连接后流动，未连接慢呼吸。
+ * 接口与旧波形一致：setActive/setLevel，状态卡直接替换。
+ */
+class IflyParticleGlobeView(ctx: Context) : View(ctx) {
+    private var active = false
+    private var level = 0f
+    private var levelTarget = 0f
+    private var phase = 0f
+    private var running = false
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!running) return
+            level += (levelTarget - level) * 0.12f
+            phase += if (active) 0.020f + level * 0.06f else 0.006f
+            invalidate()
+            postDelayed(this, 50)
+        }
+    }
+    fun setActive(on: Boolean) { active = on; if (!on) levelTarget = 0f }
+    fun setLevel(rate: Long) {
+        levelTarget = if (rate <= 0) 0f else
+            (kotlin.math.log10(rate.toDouble() + 1) / 7.0).toFloat().coerceIn(0.08f, 1f)
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!running) { running = true; post(ticker) }
+    }
+    override fun onDetachedFromWindow() {
+        running = false
+        removeCallbacks(ticker)
+        super.onDetachedFromWindow()
+    }
+    // 大陆粗轮廓（单位圆坐标椭圆：cx,cy,rx,ry），粒子只落在陆地上
+    private val land = listOf(
+        floatArrayOf(-0.45f, -0.35f, 0.42f, 0.30f), // 北美
+        floatArrayOf(-0.28f, 0.28f, 0.22f, 0.38f),  // 南美
+        floatArrayOf(0.18f, -0.42f, 0.30f, 0.24f),  // 欧洲
+        floatArrayOf(0.22f, 0.05f, 0.28f, 0.42f),   // 非洲
+        floatArrayOf(0.62f, -0.30f, 0.40f, 0.34f),  // 亚洲
+        floatArrayOf(0.68f, 0.42f, 0.26f, 0.20f),   // 大洋洲
+    )
+    private fun isLand(x: Float, y: Float): Boolean {
+        for (e in land) {
+            val dx = (x - e[0]) / e[2]; val dy = (y - e[1]) / e[3]
+            if (dx * dx + dy * dy <= 1f) return true
+        }
+        return false
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width == 0 || height == 0) return
+        val density = resources.displayMetrics.density
+        val cx = width / 2f; val cy = height / 2f
+        val r = minOf(width, height) / 2f - 2f * density
+        // 深海圆底 + 细描边
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor("#0B2A3A"); paint.alpha = 255
+        canvas.drawCircle(cx, cy, r, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.2f * density
+        paint.color = Color.parseColor("#2DD4BF"); paint.alpha = 90
+        canvas.drawCircle(cx, cy, r, paint)
+        // 青粒子大陆：网格点落在陆地椭圆内，逐颗微闪
+        paint.style = Paint.Style.FILL
+        val step = 0.14f
+        var gx = -0.92f
+        var idx = 0
+        while (gx <= 0.92f) {
+            var gy = -0.92f
+            while (gy <= 0.92f) {
+                if (gx * gx + gy * gy <= 0.92f && isLand(gx, gy)) {
+                    val tw = 0.55f + 0.45f * kotlin.math.sin(phase * 3f + idx * 1.37f).toFloat()
+                    paint.color = Color.parseColor("#2DD4BF")
+                    paint.alpha = ((if (active) 150 else 105) + 90 * tw).toInt().coerceIn(0, 255)
+                    canvas.drawCircle(cx + gx * r, cy + gy * r, 1.35f * density, paint)
+                    idx++
+                }
+                gy += step
+            }
+            gx += step
+        }
+        // 本地（左下）-> 出口（右上）橙光粒弧线流
+        val ox = cx - r * 0.52f; val oy = cy + r * 0.38f
+        val ex = cx + r * 0.55f; val ey = cy - r * 0.42f
+        val mx = cx; val my = cy - r * 0.95f
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.4f * density
+        paint.color = Color.parseColor("#FB923C"); paint.alpha = if (active) 110 else 60
+        val arc = android.graphics.Path().apply {
+            moveTo(ox, oy); quadTo(mx, my, ex, ey)
+        }
+        canvas.drawPath(arc, paint)
+        paint.style = Paint.Style.FILL
+        val count = if (active) 9 else 5
+        for (k in 0 until count) {
+            val t = (phase * 0.55f + k.toFloat() / count) % 1f
+            val u = 1f - t
+            val px = u * u * ox + 2 * u * t * mx + t * t * ex
+            val py = u * u * oy + 2 * u * t * my + t * t * ey
+            val glow = kotlin.math.sin(t * Math.PI).toFloat()
+            paint.color = Color.parseColor("#FDBA74")
+            paint.alpha = (70 + 170 * glow).toInt().coerceIn(0, 255)
+            canvas.drawCircle(px, py, (1.5f + 1.6f * t) * density, paint)
+            paint.alpha = (42 * glow).toInt()
+            canvas.drawCircle(px, py, (3.6f + 3f * t) * density, paint)
+        }
+        // 本地点 + 出口呼吸光圈
+        val pulse = 0.5f + 0.5f * kotlin.math.sin(phase * 4f).toFloat()
+        paint.color = Color.parseColor("#F59E0B")
+        paint.alpha = if (active) (70 + 80 * pulse).toInt() else 55
+        canvas.drawCircle(ex, ey, (4.5f + 3f * pulse) * density, paint)
+        paint.color = Color.WHITE; paint.alpha = 255
+        canvas.drawCircle(ex, ey, 2.2f * density, paint)
+        paint.color = Color.parseColor("#2DD4BF"); paint.alpha = 200
+        canvas.drawCircle(ox, oy, 2.4f * density, paint)
         paint.alpha = 255
     }
 }

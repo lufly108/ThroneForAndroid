@@ -825,7 +825,7 @@ class SstpLiteActivity : ThemedActivity() {
             })
         }
         val landings = sortedNodes(IflyChain.landings())
-        if (landings.isEmpty()) landBox.addView(IflyUi.muted(this, "没有 SSTP 节点，点下方导入").apply {
+        if (landings.isEmpty()) landBox.addView(IflyUi.muted(this, "没有 SSTP 节点，去配置页添加").apply {
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
         })
         for (e in landings) {
@@ -994,20 +994,7 @@ class SstpLiteActivity : ThemedActivity() {
         landBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         landScroll.addView(landBox)
         landCard.addView(landScroll)
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
-        }
-        btnRow.addView(IflyUi.pillButton(this, "导入节点", primary = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@SstpLiteActivity, 48), 1f)
-                .apply { marginEnd = IflyUi.dp(this@SstpLiteActivity, 8) }
-            setOnClickListener { showImport() }
-        })
-        btnRow.addView(IflyUi.pillButton(this, "订阅更新").apply {
-            layoutParams = LinearLayout.LayoutParams(0, IflyUi.dp(this@SstpLiteActivity, 48), 1f)
-            setOnClickListener { IflyUi.goPage(this@SstpLiteActivity, 1, 2) }
-        })
-        landCard.addView(btnRow)
+        // 2.1.30 链式页删「导入节点」「订阅更新」（老板定版）：导入/更新统一走配置页
         content.addView(landCard)
 
         root.addView(content)

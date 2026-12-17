@@ -723,3 +723,67 @@ def _about_license():
     pp.write_text(ss)
     print("[patch] AboutFragment 授权协议代码已删")
 _about_license()
+
+
+# --- 2.1.30 设置/旧标签页主题统一（老板定版预览，其他标签也一样）---
+# 所有 ToolbarFragment 旧页（设置/分组/路由/日志/工具/关于等）进页即按
+# 当前 Energy 主题染色顶栏/底色/文字/图标；设置子页是 PreferenceFragment，
+# 在 SettingsFragment 的子页生命周期回调里同样染色（根页+每个子页）。
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ToolbarFragment.kt",
+    """        toolbar?.setNavigationOnClickListener {
+            activity?.onBackPressedDispatcher?.onBackPressed()
+        }""",
+    """        toolbar?.setNavigationOnClickListener {
+            activity?.onBackPressedDispatcher?.onBackPressed()
+        }
+        // ifly_legacy_theme_v30: 旧页主题统一，post 再刷异步生成的列表行
+        IflyUi.styleLegacyPage(view)
+        view.post { IflyUi.styleLegacyPage(view) }""",
+    "ifly_legacy_theme_v30",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/SettingsFragment.kt",
+    """        override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
+            (f as? PreferenceFragmentCompat)?.listView?.applyListInsets()
+        }""",
+    """        override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
+            (f as? PreferenceFragmentCompat)?.listView?.applyListInsets()
+            // ifly_settings_theme_v30: 设置根页/每个子页主题统一
+            IflyUi.styleLegacyPage(v)
+            v.post { IflyUi.styleLegacyPage(v) }
+            v.postDelayed({ IflyUi.styleLegacyPage(v) }, 300)
+        }""",
+    "ifly_settings_theme_v30",
+)
+# 设置弹窗（延迟测试 URL/并发/超时等偏好弹窗）主题统一：
+# SettingsScreenFragment 是全部设置子页的基类，在这里拦截弹窗显示后染色
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/settings/SettingsScreenFragment.kt",
+    """    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        listView.layoutManager = FixedLinearLayoutManager(listView)
+    }""",
+    """    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        listView.layoutManager = FixedLinearLayoutManager(listView)
+        // ifly_settings_screen_theme_v30
+        io.nekohasekai.sagernet.ui.IflyUi.styleLegacyPage(view)
+        view.post { io.nekohasekai.sagernet.ui.IflyUi.styleLegacyPage(view) }
+    }
+
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        super.onDisplayPreferenceDialog(preference)
+        // ifly_settings_dialog_theme_v30: 偏好弹窗按 Energy 主题染色
+        view?.postDelayed({
+            val dlg = (childFragmentManager.findFragmentByTag(
+                "androidx.preference.PreferenceFragment.DIALOG")
+                as? androidx.fragment.app.DialogFragment)?.dialog
+                ?: (parentFragmentManager.findFragmentByTag(
+                    "androidx.preference.PreferenceFragment.DIALOG")
+                    as? androidx.fragment.app.DialogFragment)?.dialog
+            if (dlg != null) io.nekohasekai.sagernet.ui.IflyUi.styleAnyDialog(dlg)
+        }, 120)
+    }""",
+    "ifly_settings_dialog_theme_v30",
+)
