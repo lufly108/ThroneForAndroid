@@ -2023,6 +2023,23 @@ class IflyConfigActivity : ThemedActivity() {
             .setNegativeButton("取消", null).show()
     }
 
+    private fun sortByLatency(silent: Boolean = false) {
+        val list = members()
+        if (list.isEmpty()) return
+        Thread {
+            try {
+                val sorted = list.sortedWith(compareBy(
+                    { if (it.latency > 0) 0 else 1 }, { if (it.latency > 0) it.latency else Int.MAX_VALUE }))
+                val dao = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao
+                sorted.forEachIndexed { i, e -> dao.setUserOrder(e.id, i.toLong()) }
+            } catch (_: Throwable) {}
+            runOnUiThread {
+                lastLatencySig = ""; renderNodes()
+                Toast.makeText(this, "测速完成，已自动排序", Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+    }
+
     /** 排名行匹配节点：先按名字，重名/临时链式名再按下载速度字符串对。 */
     private fun matchRanking(name: String, dlSpeed: String):
             io.nekohasekai.sagernet.database.ProxyEntity? {
@@ -2036,7 +2053,7 @@ class IflyConfigActivity : ThemedActivity() {
 
     private fun parseSpeedBps(text: String?): Double {
         if (text.isNullOrBlank()) return -1.0
-        val num = Regex("[0-9]+(\.[0-9]+)?").find(text)?.value?.toDoubleOrNull() ?: return -1.0
+        val num = Regex("[0-9]+([.][0-9]+)?").find(text)?.value?.toDoubleOrNull() ?: return -1.0
         val t = text.lowercase()
         val mult = when {
             "gbps" in t || "gbit" in t -> 1e9
