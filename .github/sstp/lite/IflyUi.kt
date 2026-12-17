@@ -233,9 +233,8 @@ object IflyUi {
             val dark = themeIndex(activity) == THEMES.lastIndex
             androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                 .isAppearanceLightStatusBars = !dark
-            // 窗口底色与页面一致，滑动露边不闪白（FlClash 单页无此问题）
-            activity.window.setBackgroundDrawable(
-                android.graphics.drawable.ColorDrawable(BG))
+            // 2.1.41 窗口底图与页面同一张背景，切页露边不闪纯色
+            activity.window.setBackgroundDrawable(pageBackground(activity))
         } catch (e: Throwable) { log("applyStatusBar", e) }
     }
 
@@ -287,17 +286,44 @@ object IflyUi {
     }
     fun customBgFile(ctx: Context) = java.io.File(ctx.filesDir, "energy_bg_custom.jpg")
 
+    // 2.1.41 背景只解码一次缓存（key=模式+自选文件mtime/大小），切页不再重解码大图闪屏
+    private var bgCacheKey: String? = null
+    private var bgCacheBmp: android.graphics.Bitmap? = null
+    private fun bgKey(ctx: Context): String {
+        val mode = bgMode(ctx)
+        if (mode != "custom") return mode
+        val f = customBgFile(ctx)
+        return "custom:" + (if (f.exists()) f.lastModified().toString() + ":" + f.length() else "none")
+    }
+    /** 四页回页同步背景：原地换根布局+窗口底图，不重建页面（工具页当前标注一并刷新）。 */
+    fun syncPageBackground(activity: Activity) {
+        try {
+            val bg = pageBackground(activity)
+            activity.window.setBackgroundDrawable(pageBackground(activity))
+            val content = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+            content?.getChildAt(0)?.background = bg
+            val label = "当前：" + bgLabel(bgMode(activity))
+            fun walk(v: View) {
+                if (v is TextView && v.text?.toString()?.startsWith("当前：") == true) v.text = label
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            content?.let { walk(it) }
+        } catch (e: Throwable) { log("syncPageBackground", e) }
+    }
     /** 四页底图：背景图铺满（centerCrop）+ 轻遮罩保文字可读；解码失败回主题渐变。 */
     fun pageBackground(ctx: Context): android.graphics.drawable.Drawable {
-        val bmp = try {
-            when (bgMode(ctx)) {
+        val mode = bgMode(ctx)
+        val key = bgKey(ctx)
+        val bmp = if (key == bgCacheKey) bgCacheBmp else try {
+            val decoded = when (mode) {
                 "b" -> android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.energy_bg_b)
                 "c" -> android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.energy_bg_c)
                 "custom" -> customBgFile(ctx).takeIf { it.exists() }
                     ?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
                 else -> android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.energy_bg_a)
             }
-        } catch (e: Throwable) { log("pageBackground", e); null }
+            bgCacheKey = key; bgCacheBmp = decoded; decoded
+        } catch (e: Throwable) { log("pageBackground", e); bgCacheKey = key; bgCacheBmp = null; null }
         if (bmp == null) return IflyBgDrawable(BG, LIGHT, GRAD_A, GRAD_B)
         val img = object : android.graphics.drawable.Drawable() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -308,7 +334,7 @@ object IflyUi {
                 val left = b.left + (b.width() - dw) / 2f; val top = b.top + (b.height() - dh) / 2f
                 canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), paint)
                 // 轻遮罩：深图压暗、B 禅石提亮，标题与卡片边缘可读
-                paint.color = if (bgMode(ctx) == "b") Color.argb(46, 255, 248, 238)
+                paint.color = if (mode == "b") Color.argb(46, 255, 248, 238)
                               else Color.argb(64, 2, 12, 24)
                 canvas.drawRect(b, paint)
             }
@@ -1489,6 +1515,7 @@ class IflyHomeActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        IflyUi.syncPageBackground(this) // 2.1.41 第一页回页同步背景
         IflyUi.replayNav(this)
         paintModeSeg()
         if (outboundBtns.isNotEmpty()) paintOutbound()
@@ -1973,6 +2000,7 @@ class IflyConfigActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        IflyUi.syncPageBackground(this) // 2.1.41 配置页回页同步背景
         IflyUi.replayNav(this)
         try { io.nekohasekai.sagernet.group.SubscriptionQueue.register(subCallback) } catch (_: Throwable) {}
         handler.removeCallbacks(ticker)
@@ -2636,9 +2664,9 @@ class IflyToolsActivity : ThemedActivity() {
     private var shownBgMode: String? = null
     override fun onResume() {
         super.onResume(); IflyUi.replayNav(this)
-        // 2.1.40 二级页换了背景回来，工具页同步刷新（当前标注+背景）
-        val now = IflyUi.bgMode(this)
-        if (shownBgMode != null && shownBgMode != now) recreate()
+        // 2.1.41 二级页换了背景回来原地同步（背景+当前标注），不再 recreate 闪屏
+        shownBgMode = IflyUi.bgMode(this)
+        IflyUi.syncPageBackground(this)
     }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { IflyUi.goPage(this, 3, 0) }

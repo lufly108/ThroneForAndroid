@@ -786,7 +786,7 @@ class SstpLiteActivity : ThemedActivity() {
         override fun run() { syncLists(); refreshStatus(); handler.postDelayed(this, 1000) }
     }
     override fun onResume() {
-        super.onResume(); IflyUi.replayNav(this)
+        super.onResume(); IflyUi.syncPageBackground(this); IflyUi.replayNav(this) // 2.1.41 链式页回页同步背景
         IflyChain.invalidate(); syncLists(force = true)
         handler.removeCallbacks(ticker); handler.postDelayed(ticker, 1000)
     }
