@@ -581,99 +581,37 @@ object IflyUi {
         } catch (e: Throwable) { log("styleDialog", e) }
     }
 
-    // ---- 底栏胶囊与页面转场同步（2.1.19，仿 FlClash 切换效果）----
-    // 页面整页 100% 横向平移（anim/ifly_slide_*，300ms，fast_out_slow_in），
-    // 胶囊用 FlClash Curves.easeOut(0,0,0.58,1) 同时长滑动，图标/文字颜色随进度渐变。
-    // goPage 记下出发页 + 已拖进度 + 剩余时长，目标页底栏创建/恢复时从该进度续滑，不跳位。
-    var navFrom = -1
-    private var navSlideUntil = 0L
-    private var navProgress = 0f
-    private var navDuration = PAGE_MS
-    // 2.2.8 滑动换页：窗口零动画（底栏钉死），目标页内容从入场侧滑入
-    private var navEnterDir = 0
-    private var navEnterProgress = 0f
-    // consumeNav 的 post 待执行标记：防 onResume 的 replayNav 抢先把胶囊归位造成一帧跳位
-    private var navPendingBar: java.lang.ref.WeakReference<NavBar>? = null
-    // 2.2.10 滑动丝滑根治（团队模式 Groq+Fosta 共识）：旧版拖拽/入场都只有
-    // 一页在滑、另一侧露空背景，看着重叠卡顿。改快照双页并排：拖拽时邻页
-    // 缓存快照贴在出发页旁跟手，松手切页后出发页快照 overlay 与目标页
-    // 真实内容同一动画并排滑完，屏幕全程被两页覆盖，如 ViewPager。
-    private val pageSnapshots = arrayOfNulls<Bitmap>(4)
-    private var departFrom = -1
+    // ---- 2.2.11 单 Activity 重构：四页常驻同一壳，真实视图并排跟手滑 ----
+    // 旧版四 Activity + 快照拼双页：松手截图冻帧、切页首帧重建、快照错位，
+    // 修修补补到 2.2.10 仍卡顿闪空。改 IflyShellActivity 宿主四页控制器，
+    // 页面视图常驻 pager 并排平移，底栏只一份钉死，胶囊同步滑动。
+    // 不再截图、不再切 Activity、不重建页面。
     @Volatile var navBusyUntil = 0L
-        private set
-    var navEnterAnimating = false
         private set
     fun markNavBusy(ms: Long) {
         navBusyUntil = maxOf(navBusyUntil, android.os.SystemClock.uptimeMillis() + ms)
     }
     fun navBusy() = android.os.SystemClock.uptimeMillis() < navBusyUntil
 
-    /** 截内容区快照（0.75 缩放省内存/绘制，滑动中看不出糊）。复用 buffer 防 GC。 */
-    fun capturePage(activity: Activity, index: Int): Boolean {
-        if (index !in 0..3) return false
-        return try {
-            val c = pageContent(activity) ?: return false
-            if (c.width <= 0 || c.height <= 0) return false
-            val w = (c.width * 3 / 4).coerceAtLeast(1)
-            val h = (c.height * 3 / 4).coerceAtLeast(1)
-            var bmp = pageSnapshots[index]
-            if (bmp == null || bmp.width != w || bmp.height != h || bmp.isRecycled) {
-                bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                pageSnapshots[index] = bmp
-            }
-            val canvas = Canvas(bmp)
-            canvas.scale(0.75f, 0.75f)
-            // 铺同款渐变底，快照与真实页接缝不露色差
-            pageBackground(activity).apply {
-                setBounds(0, 0, c.width, c.height); draw(canvas)
-            }
-            c.draw(canvas)
-            true
-        } catch (e: Throwable) { log("capturePage", e); false }
-    }
+    const val CONTENT_TAG = "ifly_page_content"
 
-    fun snapshotOf(index: Int): Bitmap? =
-        if (index in 0..3) pageSnapshots[index]?.takeIf { !it.isRecycled } else null
-
-    /** 快照 overlay 挂到 android.R.id.content（FrameLayout），只盖内容区不盖底栏。 */
-    fun addSnapshotOverlay(activity: Activity, bmp: Bitmap, contentH: Int): ImageView? {
-        return try {
-            val frame = activity.findViewById<ViewGroup>(android.R.id.content) ?: return null
-            ImageView(activity).apply {
-                setImageBitmap(bmp)
-                scaleType = ImageView.ScaleType.FIT_XY
-                isClickable = false; isFocusable = false
-                setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, contentH)
-                frame.addView(this)
-            }
-        } catch (e: Throwable) { log("addSnapshotOverlay", e); null }
-    }
-
-    fun removeOverlay(v: View?) {
-        try { (v?.parent as? ViewGroup)?.removeView(v) } catch (_: Throwable) {}
-    }
-
-    /** 到达页安定后空闲截快照，供下次拖拽邻页并排；滑动中不截防抢帧。 */
-    fun scheduleCapture(activity: Activity, index: Int) {
-        val c = pageContent(activity) ?: return
-        c.postDelayed({
-            if (!navBusy() && !navEnterAnimating && c.translationX == 0f &&
-                c.isAttachedToWindow) capturePage(activity, index)
-        }, 550)
+    /** 从页面 ContextWrapper 解出宿主 Activity。 */
+    fun activityOf(ctx: Context): Activity? {
+        var c: Context? = ctx
+        while (c != null) {
+            if (c is Activity) return c
+            c = (c as? android.content.ContextWrapper)?.baseContext
+        }
+        return null
     }
 
     private class NavBar(
-        val indicator: View, val selected: Int,
+        val indicator: View, var selected: Int,
         val icons: List<ImageView>, val labels: List<TextView>,
         val pad: Int, val itemW: Int
     ) {
         fun pos(i: Int) = (pad + itemW * i).toFloat()
     }
-    // 按 Activity 存底栏：CLEAR_TOP 复用旧页时 replayNav 找到的是该页自己的胶囊，
-    // 不会被后来创建的页面（配置子页/免责声明页）顶掉。
     private val navBars = java.util.WeakHashMap<Activity, NavBar>()
 
     private val NAV_EVAL = android.animation.ArgbEvaluator()
@@ -683,8 +621,6 @@ object IflyUi {
     private var lastPaintKey = ""
     private fun paintNav(bar: NavBar, from: Int, to: Int, fraction: Float) {
         val f = fraction.coerceIn(0f, 1f)
-        // 2.2.10 拖拽每 MOVE 都 setColorFilter/改字重是掉帧源之一：
-        // 进度变化 <0.01 且粗细档不变就跳过重绘。
         val key = "${System.identityHashCode(bar)}:$from>$to:${(f * 100).toInt()}:$MUTED"
         if (key == lastPaintKey) return
         lastPaintKey = key
@@ -704,12 +640,13 @@ object IflyUi {
         }
     }
 
-    /** 胶囊从 from→to 的 fraction 处滑完（或滑回），颜色同步渐变。 */
+    /** 胶囊从 from→to 的 fraction 处滑完，颜色同步渐变。 */
     private fun animateNav(bar: NavBar, from: Int, to: Int, fraction: Float, duration: Long) {
         val startX = bar.pos(from) + (bar.pos(to) - bar.pos(from)) * fraction.coerceIn(0f, 1f)
         bar.indicator.animate().cancel()
         bar.indicator.translationX = startX
         paintNav(bar, from, to, fraction)
+        bar.selected = to
         if (from == to || duration <= 0) {
             bar.indicator.translationX = bar.pos(to)
             paintNav(bar, to, to, 1f)
@@ -728,137 +665,10 @@ object IflyUi {
             .start()
     }
 
-    /** 目标页底栏就绪：消费 goPage 记下的出发页/进度，胶囊与页面转场同步续滑。 */
-    private fun consumeNav(bar: NavBar) {
-        val from = navFrom
-        val progress = navProgress
-        val duration = navDuration
-        navFrom = bar.selected; navProgress = 0f; navDuration = PAGE_MS
-        if (from in 0..3 && from != bar.selected) {
-            // 位置已同步预置（见 bottomNav），post 只为与窗口转场同帧起步，不等布局定位置
-            navPendingBar = java.lang.ref.WeakReference(bar)
-            bar.indicator.post {
-                if (navPendingBar?.get() === bar) navPendingBar = null
-                animateNav(bar, from, bar.selected, progress, duration)
-            }
-        } else {
-            bar.indicator.animate().cancel()
-            bar.indicator.translationX = bar.pos(bar.selected)
-            paintNav(bar, bar.selected, bar.selected, 1f)
-        }
-    }
-
-    // 2.1.24 切页闪屏根治：旧版窗口淡入淡出(0->1/1->0)与内容 alpha 0.35
-    // 双重淡化，中间帧两页半透明叠加透出窗口纯色底 = 闪屏/重影；
-    // 且 riseContent 被 bottomNav 与 onResume/replayNav 调两次，第二次
-    // 把 alpha 重置回 0.35 再闪一下。改法：窗口零动画瞬间切换（两页
-    // 始终不透明），内容只做微上浮不碰 alpha，底栏胶囊照常滑动；
-    // riseContent 加时间窗防重，同一切换只播一次。
-    /** 2.2.6 切页跳动根治之二：老板明确要切页不跳动。旧版每次切页把
-     *  内容区下移 10dp 再上浮回来，视觉上就是整页跳一下。直接取消内容
-     *  位移动画：切页瞬间替换、内容原地不动，只剩底栏胶囊滑动。 */
-    // 2.2.9 内容区精确定位：配置页根布局是 FrameLayout，child0 是含底栏的
-    // 整列，旧版 content()=child0 把底栏一起滑走/裁切。四页内容区统一打
-    // tag，滑动/入场只移打 tag 的内容区，底栏永远钉死。
-    const val CONTENT_TAG = "ifly_page_content"
-    fun pageContent(activity: Activity): View? {
-        val root = (activity.findViewById<ViewGroup>(android.R.id.content))
-            ?.getChildAt(0) as? ViewGroup ?: return null
-        return root.findViewWithTag<View>(CONTENT_TAG)
-            ?: if (root.childCount > 0) root.getChildAt(0) else null
-    }
-
-    private fun riseContent(activity: Activity) {
-        try {
-            val content = pageContent(activity) ?: return
-            // 2.2.9 不再 animate().cancel()：bottomNav 的 post 在入场动画
-            // 起步后执行，cancel 会把内容冻在偏移位置（卡片被裁/窄一截）。
-            content.alpha = 1f
-            content.translationY = 0f
-        } catch (e: Throwable) { log("riseContent", e) }
-    }
-
-    /** 窗口零转场：新旧页瞬间替换、全程不透明，不给闪屏留中间帧。 */
-    fun noWindowTransition(activity: Activity) {
-        // 滑动换页窗口动画进行中，目标页不要把入场动画清零
-        if (System.currentTimeMillis() < navSlideUntil) return
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 34) {
-                activity.overrideActivityTransition(
-                    Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
-                activity.overrideActivityTransition(
-                    Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
-            } else {
-                @Suppress("DEPRECATION")
-                activity.overridePendingTransition(0, 0)
-            }
-        } catch (e: Throwable) { log("noWindowTransition", e) }
-    }
-
-    /** 页面恢复时（CLEAR_TOP 复用旧页）补播胶囊滑动；无待播则归位选中。 */
-    fun replayNav(activity: Activity) {
-        try {
-            pageContent(activity)?.let { c ->
-                c.animate().cancel()
-                if (navEnterDir != 0) {
-                    // 2.2.10 双页并排入场：出发页快照 overlay 与目标页真实
-                    // 内容同一 ValueAnimator 驱动，s 从已拖进度连续到 1，
-                    // 位置/速度都接得上手指，不露空、不重叠、不冻帧跳变。
-                    val dir = navEnterDir
-                    val startS = navEnterProgress.coerceIn(0f, 0.95f)
-                    val w = activity.resources.displayMetrics.widthPixels.toFloat()
-                    val bmp = snapshotOf(departFrom)
-                    // overlay 高按快照宽高比算（onResume 时内容可能还没布局，c.height=0）
-                    val overlayH = if (bmp != null && bmp.width > 0)
-                        (w * bmp.height / bmp.width).toInt() else c.height
-                    val overlay = if (bmp != null) addSnapshotOverlay(activity, bmp, overlayH) else null
-                    c.translationX = dir * (1f - startS) * w
-                    overlay?.translationX = -dir * startS * w
-                    navEnterDir = 0; navEnterProgress = 0f
-                    navEnterAnimating = true
-                    markNavBusy(navDuration + 80)
-                    val anim = android.animation.ValueAnimator.ofFloat(startS, 1f)
-                    anim.duration = maxOf(140L, navDuration)
-                    anim.interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
-                    anim.addUpdateListener {
-                        val sv = it.animatedValue as Float
-                        c.translationX = dir * (1f - sv) * w
-                        overlay?.translationX = -dir * sv * w
-                    }
-                    anim.addListener(object : android.animation.AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(a: android.animation.Animator) {
-                            c.translationX = 0f
-                            removeOverlay(overlay)
-                            navEnterAnimating = false
-                        }
-                        override fun onAnimationCancel(a: android.animation.Animator) {
-                            c.translationX = 0f
-                            removeOverlay(overlay)
-                            navEnterAnimating = false
-                        }
-                    })
-                    anim.start()
-                } else c.translationX = 0f
-            }
-        } catch (e: Throwable) { log("replayNavReset", e); navEnterAnimating = false }
+    /** 跟手拖拽胶囊同步：fraction=页面已拖比例（0..1）。 */
+    fun dragNavFor(activity: Activity, from: Int, to: Int, fraction: Float) {
         val bar = navBars[activity] ?: return
-        if (navFrom in 0..3 && navFrom != bar.selected) riseContent(activity)
-        if (navPendingBar?.get() === bar) {
-            scheduleCapture(activity, bar.selected); return
-        }
-        if (navFrom in 0..3 && navFrom != bar.selected) consumeNav(bar)
-        else if (navFrom == bar.selected || navFrom == -1) {
-            bar.indicator.animate().cancel()
-            bar.indicator.translationX = bar.pos(bar.selected)
-            paintNav(bar, bar.selected, bar.selected, 1f)
-        }
-        scheduleCapture(activity, bar.selected)
-    }
-
-    /** 跟手拖拽时当前页胶囊同步移动：fraction=页面已拖比例（0..1）。 */
-    fun dragNav(activity: Activity, from: Int, to: Int, fraction: Float) {
-        val bar = navBars[activity] ?: return
-        if (fraction <= 0.02f) bar.indicator.animate().cancel()
+        bar.indicator.animate().cancel()
         if (to !in 0..3 || to == from) {
             bar.indicator.translationX = bar.pos(from)
             paintNav(bar, from, from, 1f)
@@ -869,19 +679,23 @@ object IflyUi {
         paintNav(bar, from, to, f)
     }
 
-    /** 松手未换页：胶囊与页面一起弹回。 */
-    fun springNav(activity: Activity, from: Int, to: Int, duration: Long) {
+    /** 松手/点底栏：胶囊从当前进度滑到目标页，与页面同一时长。 */
+    fun settleNavFor(activity: Activity, from: Int, to: Int, fraction: Float, duration: Long) {
+        val bar = navBars[activity] ?: return
+        animateNav(bar, from, to, fraction, duration)
+    }
+
+    /** 未换页弹回：胶囊从当前进度滑回出发页。 */
+    fun springNavFor(activity: Activity, from: Int, to: Int, duration: Long) {
         val bar = navBars[activity] ?: return
         if (to !in 0..3 || to == from) {
-            bar.indicator.animate().cancel()
-            bar.indicator.translationX = bar.pos(from)
-            paintNav(bar, from, from, 1f)
+            animateNav(bar, from, from, 1f, 0)
             return
         }
         val span = bar.pos(to) - bar.pos(from)
         val f = if (span == 0f) 0f else
             ((bar.indicator.translationX - bar.pos(from)) / span).coerceIn(0f, 1f)
-        // 反向播：从当前进度滑回 from，颜色按同一进度回退
+        bar.selected = from
         bar.indicator.animate().cancel()
         bar.indicator.animate().translationX(bar.pos(from))
             .setDuration(duration)
@@ -896,8 +710,25 @@ object IflyUi {
         paintNav(bar, from, to, f)
     }
 
-    /** 浮动胶囊底栏：仪表盘 / 地球 / 配置 / 工具，选中胶囊横向滑动。 */
-    fun bottomNav(activity: Activity, selected: Int, selfFinish: Boolean = false): FrameLayout {
+    /** 窗口零转场：二级页进出不闪屏，底栏同位置不动。 */
+    fun noWindowTransition(activity: Activity) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                activity.overridePendingTransition(0, 0)
+            }
+        } catch (e: Throwable) { log("noWindowTransition", e) }
+    }
+
+    /** 浮动胶囊底栏：仪表盘 / 地球 / 配置 / 工具，选中胶囊横向滑动。
+     *  壳内传 onSelect 原地切页；二级页不传，点击回壳并切到目标页。 */
+    fun bottomNav(activity: Activity, selected: Int, selfFinish: Boolean = false,
+                  onSelect: ((Int) -> Unit)? = null): FrameLayout {
         val labels = listOf("仪表盘", "地球", "配置", "工具")
         val icons = listOf(
             R.drawable.ic_ifly_grid, R.drawable.ic_ifly_global,
@@ -913,8 +744,6 @@ object IflyUi {
                 bottomMargin = dp(activity, 14); topMargin = dp(activity, 6)
             }
         }
-        // 同步算几何（屏宽-左右边距18dp*2-内边距6dp*2），首帧前就把胶囊放到
-        // 出发页→选中页的进度位置，不等 post 布局，避免首帧跳位。
         val pad = dp(activity, 6)
         val frameW = activity.resources.displayMetrics.widthPixels - dp(activity, 36)
         val itemW = (frameW - pad * 2) / 4
@@ -938,7 +767,11 @@ object IflyUi {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                setOnClickListener { if (i == selected && selfFinish) activity.finish() else goPage(activity, selected, i) }
+                setOnClickListener {
+                    if (onSelect != null) onSelect(i)
+                    else if (i == selected && selfFinish) activity.finish()
+                    else goPage(activity, selected, i)
+                }
             }
             val icon = ImageView(activity).apply {
                 setImageResource(icons[i])
@@ -960,302 +793,32 @@ object IflyUi {
         frame.addView(nav)
         val bar = NavBar(indicator, selected, iconViews, labelViews, pad, itemW)
         navBars[activity] = bar
-        val switching = navFrom in 0..3 && navFrom != selected
-        // 预置胶囊位置+颜色到转场起点，consumeNav 再与页面动画同步起步续滑
-        if (navFrom in 0..3 && navFrom != selected) {
-            val f = navProgress.coerceIn(0f, 1f)
-            indicator.translationX = bar.pos(navFrom) + (bar.pos(selected) - bar.pos(navFrom)) * f
-            paintNav(bar, navFrom, selected, f)
-        } else {
-            indicator.translationX = bar.pos(selected)
-        }
-        consumeNav(bar)
-        if (switching) frame.post { riseContent(activity) }
+        indicator.translationX = bar.pos(selected)
+        paintNav(bar, selected, selected, 1f)
         return frame
     }
 
-    // 跟手松手分档续滑：按已拖比例选最近档位，窗口动画起点≈手指松开位置，
-    // 时长按剩余距离缩短（与 anim xml 内 duration 一致），胶囊同进度同时长。
-    private val NAV_TIERS = listOf(0, 15, 30, 45, 60, 75, 90)
-    private fun tierFor(progress: Float): Int =
-        NAV_TIERS.minByOrNull { kotlin.math.abs(it - progress * 100) } ?: 0
-    private fun tierDuration(tier: Int): Long =
-        maxOf(80L, Math.round(300.0 * (100 - tier) / 100.0))
-
-    private fun slideAnims(toRight: Boolean, tier: Int): Pair<Int, Int> =
-        if (toRight) when (tier) { // 去右页：新页从右入，旧页向左出
-            15 -> R.anim.ifly_slide_in_right_15 to R.anim.ifly_slide_out_left_15
-            30 -> R.anim.ifly_slide_in_right_30 to R.anim.ifly_slide_out_left_30
-            45 -> R.anim.ifly_slide_in_right_45 to R.anim.ifly_slide_out_left_45
-            60 -> R.anim.ifly_slide_in_right_60 to R.anim.ifly_slide_out_left_60
-            75 -> R.anim.ifly_slide_in_right_75 to R.anim.ifly_slide_out_left_75
-            90 -> R.anim.ifly_slide_in_right_90 to R.anim.ifly_slide_out_left_90
-            else -> R.anim.ifly_slide_in_right to R.anim.ifly_slide_out_left
-        } else when (tier) { // 去左页：新页从左入，旧页向右出
-            15 -> R.anim.ifly_slide_in_left_15 to R.anim.ifly_slide_out_right_15
-            30 -> R.anim.ifly_slide_in_left_30 to R.anim.ifly_slide_out_right_30
-            45 -> R.anim.ifly_slide_in_left_45 to R.anim.ifly_slide_out_right_45
-            60 -> R.anim.ifly_slide_in_left_60 to R.anim.ifly_slide_out_right_60
-            75 -> R.anim.ifly_slide_in_left_75 to R.anim.ifly_slide_out_right_75
-            90 -> R.anim.ifly_slide_in_left_90 to R.anim.ifly_slide_out_right_90
-            else -> R.anim.ifly_slide_in_left to R.anim.ifly_slide_out_right
-        }
-
-    /**
-     * 底栏/滑动换页：整页横向平移，CLEAR_TOP 复用已有页不堆栈。
-     * [progress] 为跟手已拖比例（点底栏=0），转场从该进度分档续滑不跳变。
-     */
-    fun goPage(activity: Activity, from: Int, to: Int, progress: Float = 0f, durationMs: Long = 0L) {
-        if (to == from || to !in 0..3) return
-        // 2.1.21 固定底栏点击切换：原地淡入淡出，不整页横滑翻页；
-        // 两页底栏同位置交叉淡化看起来固定不动，胶囊在新页内滑动到选中项。
-        navFrom = from
-        navProgress = progress.coerceIn(0f, 1f)
-        navDuration = if (durationMs > 0) durationMs else if (progress > 0f) tierDuration(tierFor(progress)) else PAGE_MS
-        val cls = when (to) {
-            0 -> IflyHomeActivity::class.java
-            1 -> SstpLiteActivity::class.java
-            2 -> IflyConfigActivity::class.java
-            else -> IflyToolsActivity::class.java
-        }
-        // 2.1.25 两全：v2.1.24 在出发页调 overrideActivityTransition 对目标页
-        // 入场无效，系统默认整页横滑回来=底栏跟着滑。改用启动时带
-        // makeCustomAnimation(0,0) 零动画参数，目标页入场/出发页退场都无动画，
-        // 两页全程不透明（不闪屏），底栏同位置不动，只胶囊滑动+内容微上浮。
-        // 2.2.9 窗口零动画（底栏钉死、只胶囊滑动）；滑动换页时目标页
-        // 内容区从剩余距离滑入，点底栏则清掉入场方向防残留偏移。
-        if (progress > 0f) {
-            navEnterDir = if (to > from) 1 else -1
-            navEnterProgress = progress
-            departFrom = from
-        } else {
-            navEnterDir = 0; navEnterProgress = 0f
+    /** 切主页面：壳内原地滑动切页；二级页回壳并切到目标页。 */
+    fun goPage(ctx: Context, from: Int, to: Int) {
+        if (to !in 0..3) return
+        val activity = activityOf(ctx) ?: return
+        if (activity is IflyShellActivity) {
+            activity.showPage(to)
+            return
         }
         val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
-        activity.startActivity(Intent(activity, cls).apply {
+        activity.startActivity(Intent(activity, IflyShellActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("ifly_page", to)
         }, opts.toBundle())
         @Suppress("DEPRECATION")
         activity.overridePendingTransition(0, 0)
-        noWindowTransition(activity)
+        // 二级页是压在壳上面的独立页，回壳后自己退场，不留栈
+        activity.finish()
     }
 
-    /**
-     * 跟手横向滑动换页（仿 FlClash）：横向明显占优才接管（纵向列表照常滚动，
-     * 横向滚动条区域内不接管），页面 1:1 跟手、胶囊同步，边缘页橡皮筋阻力；
-     * 松手按位移比例（22% 屏宽）或 fling 速度（600dp/s）判定换页，
-     * 换页从当前位移分档续滑不弹回原位，未过阈值页面+胶囊一起弹回。
-     */
-    class SwipeNav(private val activity: Activity, private val index: Int) {
-        private var downX = 0f
-        private var downY = 0f
-        private var engaged = false
-        private var blocked = false
-        private var engageDx = 0f
-        private var dragTarget = -1
-        private var tracker: android.view.VelocityTracker? = null
-        private var switching = false
-        // 2.2.10 缓存内容区/根布局，MOVE 不再 findViewWithTag 全树查找
-        private var cachedContent: View? = null
-        private var cachedRoot: View? = null
-        // 拖拽邻页快照 overlay（双页并排跟手）
-        private var neighborOverlay: ImageView? = null
-        private var neighborIndex = -1
-
-        private fun root(): View? {
-            if (cachedRoot?.isAttachedToWindow != true)
-                cachedRoot = (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
-            return cachedRoot
-        }
-
-        /** 只移打 tag 的内容区，底栏固定不动只胶囊同步（2.2.9）。 */
-        private fun content(): View? {
-            if (cachedContent?.isAttachedToWindow != true) cachedContent = pageContent(activity)
-            return cachedContent
-        }
-
-        // 2.2.10 无分配命中检测：用相对坐标下钻，不再 getLocationOnScreen+IntArray
-        private fun inHorizontalScroller(view: View, x: Float, y: Float): Boolean {
-            if (view is android.widget.HorizontalScrollView ||
-                view is android.widget.Switch || view is android.widget.SeekBar) return true
-            if (view !is ViewGroup) return false
-            for (i in view.childCount - 1 downTo 0) {
-                val c = view.getChildAt(i)
-                if (c.visibility != View.VISIBLE) continue
-                val cx = x - c.left + view.scrollX
-                val cy = y - c.top + view.scrollY
-                if (cx >= 0 && cx < c.width && cy >= 0 && cy < c.height)
-                    return inHorizontalScroller(c, cx, cy)
-            }
-            return false
-        }
-
-        /** 原始位移→页面位移：有目标页 1:1，边缘方向橡皮筋（越拉越费劲）。 */
-        private fun shiftFor(raw: Float, width: Int): Float {
-            val target = index + if (raw < 0) 1 else -1
-            if (target in 0..3) return raw
-            val limit = width * 0.22f
-            val a = kotlin.math.abs(raw)
-            return kotlin.math.sign(raw) * limit * (1f - kotlin.math.exp(-a / limit))
-        }
-
-        /** 邻页快照贴到出发页旁并排；无缓存（首访）则不加，退回单页滑。 */
-        private fun ensureNeighbor(target: Int, contentH: Int) {
-            if (target == neighborIndex && neighborOverlay != null) return
-            removeOverlay(neighborOverlay); neighborOverlay = null; neighborIndex = -1
-            if (target !in 0..3) return
-            val bmp = snapshotOf(target) ?: return
-            neighborOverlay = addSnapshotOverlay(activity, bmp, contentH)
-            if (neighborOverlay != null) neighborIndex = target
-        }
-
-        private fun dropNeighbor() {
-            removeOverlay(neighborOverlay); neighborOverlay = null; neighborIndex = -1
-        }
-
-        /** 未换页弹回：内容+邻页快照同一动画并排弹回，完事撤 overlay。 */
-        private fun springBack(duration: Long) {
-            val r = content()
-            val startShift = r?.translationX ?: 0f
-            val overlay = neighborOverlay
-            val w = (r?.width ?: activity.resources.displayMetrics.widthPixels).toFloat()
-            val side = if (neighborIndex > index) w else -w
-            markNavBusy(duration + 60)
-            if (overlay == null) {
-                r?.animate()?.translationX(0f)?.setDuration(duration)
-                    ?.setInterpolator(navInterpolator())
-                    ?.withEndAction { r.translationX = 0f }?.start()
-            } else {
-                val anim = android.animation.ValueAnimator.ofFloat(startShift, 0f)
-                anim.duration = duration
-                anim.interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
-                anim.addUpdateListener {
-                    val v = it.animatedValue as Float
-                    r?.translationX = v
-                    overlay.translationX = v + side
-                }
-                anim.addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(a: android.animation.Animator) {
-                        r?.translationX = 0f; dropNeighbor()
-                    }
-                    override fun onAnimationCancel(a: android.animation.Animator) {
-                        r?.translationX = 0f; dropNeighbor()
-                    }
-                })
-                anim.start()
-            }
-            springNav(activity, index, dragTarget, duration)
-        }
-
-        fun onTouch(ev: MotionEvent): Boolean {
-            if (switching || navEnterAnimating) return true // 入场动画中不接触摸防打架
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = ev.x; downY = ev.y; engaged = false; dragTarget = -1
-                    tracker?.recycle()
-                    tracker = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
-                    val r = root()
-                    // 一次取根布局屏幕坐标换算相对坐标（状态栏偏移不能省）
-                    blocked = if (r == null) false else {
-                        val loc = IntArray(2); r.getLocationOnScreen(loc)
-                        inHorizontalScroller(r, ev.rawX - loc[0], ev.rawY - loc[1])
-                    }
-                    val screenH = activity.resources.displayMetrics.heightPixels
-                    if (ev.rawY > screenH - dp(activity, 110)) blocked = true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    tracker?.addMovement(ev)
-                    if (blocked) return false
-                    val dx = ev.x - downX
-                    val dy = ev.y - downY
-                    if (!engaged) {
-                        if (kotlin.math.abs(dx) > dp(activity, 12) &&
-                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
-                            engaged = true
-                            engageDx = dx
-                            content()?.animate()?.cancel()
-                            val cancel = MotionEvent.obtain(ev)
-                            cancel.action = MotionEvent.ACTION_CANCEL
-                            root()?.dispatchTouchEvent(cancel)
-                            cancel.recycle()
-                        } else return false
-                    }
-                    val r = content() ?: return true
-                    markNavBusy(120) // 拖拽中暂停地球/波形 ticker 抢帧
-                    val raw = dx - engageDx
-                    val shift = shiftFor(raw, r.width)
-                    r.translationX = shift
-                    dragTarget = index + if (raw < 0) 1 else -1
-                    // 邻页快照并排跟手：始终贴在出发页侧边，屏幕不露空
-                    ensureNeighbor(dragTarget, r.height)
-                    neighborOverlay?.translationX =
-                        shift + if (dragTarget > index) r.width.toFloat() else -r.width.toFloat()
-                    val progress = if (r.width > 0)
-                        kotlin.math.abs(shift) / r.width else 0f
-                    dragNav(activity, index, dragTarget, progress)
-                    return true
-                }
-                MotionEvent.ACTION_POINTER_DOWN -> {
-                    if (engaged) {
-                        engaged = false
-                        springBack(180)
-                        dragTarget = -1
-                    }
-                    tracker?.recycle(); tracker = null
-                    return false
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    tracker?.addMovement(ev)
-                    val vxDp = if (ev.actionMasked == MotionEvent.ACTION_UP) {
-                        tracker?.computeCurrentVelocity(1000)
-                        (tracker?.xVelocity ?: 0f) / activity.resources.displayMetrics.density
-                    } else 0f
-                    tracker?.recycle(); tracker = null
-                    if (!engaged) return false
-                    engaged = false
-                    val r = content()
-                    val width = r?.width ?: activity.resources.displayMetrics.widthPixels
-                    val shift = r?.translationX ?: 0f
-                    val progress = if (width > 0) kotlin.math.abs(shift) / width else 0f
-                    val flingTarget = when {
-                        vxDp <= -600f -> index + 1
-                        vxDp >= 600f -> index - 1
-                        else -> -1
-                    }
-                    val target = when {
-                        flingTarget in 0..3 -> flingTarget
-                        progress >= 0.22f && dragTarget in 0..3 -> dragTarget
-                        else -> -1
-                    }
-                    if (target in 0..3) {
-                        // 2.2.10 松手：先截出发页新鲜快照（带当前滚动位置），
-                        // 目标页拿它做 overlay 双页并排滑完；时长按剩余距离/
-                        // 手指速度算，速度连续不顿挫，钳 160-340ms。
-                        val effProgress = if ((target > index && shift < 0) ||
-                            (target < index && shift > 0)) progress else 0f
-                        dropNeighbor()
-                        capturePage(activity, index)
-                        val remainDp = (1f - effProgress) * width /
-                            activity.resources.displayMetrics.density
-                        val speed = maxOf(kotlin.math.abs(vxDp), 900f)
-                        val duration = (remainDp / speed * 1000f).toLong().coerceIn(160L, 340L)
-                        switching = true
-                        goPage(activity, index, target, maxOf(effProgress, 0.01f), duration)
-                        r?.post { r.translationX = 0f }
-                        switching = false
-                    } else {
-                        val duration = (160 + progress * 200).toLong().coerceIn(160L, 280L)
-                        springBack(duration)
-                    }
-                    dragTarget = -1
-                    return true
-                }
-            }
-            return false
-        }
-    }
-
-    fun openMain(activity: Activity, nav: String) {
+    fun openMain(ctx: Context, nav: String) {
+        val activity = activityOf(ctx) ?: return
         val intent = Intent(activity, IflyMainActivity::class.java).apply {
             putExtra("ifly_nav", nav)
             putExtra("ifly_from", "tools")
@@ -1298,6 +861,381 @@ object IflyUi {
     }
 }
 
+
+/**
+ * 2.2.11 单 Activity 重构：主页面控制器基类。
+ * 四页（仪表盘/地球/配置/工具）不再是独立 Activity，而是宿主壳里的
+ * 常驻页面：视图只建一次、并排平移跟手滑，不截图、不切 Activity。
+ * 本类是包住宿主的 ContextWrapper：页面代码里 this 仍可当 Context 用
+ * （建 View/Toast/弹窗/startActivity 都委托宿主），Activity 专属方法
+ * 在这里转发。生命周期由壳统一调度：同一时刻只有当前页 onPageResume，
+ * 切页先 pause 旧页再 resume 新页，壳进后台 pause、回前台 resume。
+ */
+open class IflyPage(val host: Activity) : android.content.ContextWrapper(host) {
+    /** 建页面视图（只建一次），返回根布局（不含底栏，底栏在壳上）。 */
+    open fun onCreatePage(): View = View(host)
+    open fun onPageResume() {}
+    open fun onPagePause() {}
+    open fun onPageDestroy() {}
+    open fun onPageActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {}
+    open fun onPageNewIntent(intent: Intent) {}
+
+    val intent: Intent get() = host.intent
+    fun setIntent(intent: Intent) { host.intent = intent }
+    val window: android.view.Window get() = host.window
+    fun finish() = host.finish()
+    fun recreate() = host.recreate()
+    fun moveTaskToBack(nonRoot: Boolean): Boolean = host.moveTaskToBack(nonRoot)
+    fun runOnUiThread(action: Runnable) = host.runOnUiThread(action)
+    @Deprecated("Deprecated in Java")
+    fun startActivityForResult(intent: Intent, requestCode: Int) =
+        @Suppress("DEPRECATION") host.startActivityForResult(intent, requestCode)
+}
+
+/**
+ * Energy 唯一主 Activity（2.2.11）：四页常驻 pager 并排平移，
+ * 底栏一份钉死只胶囊滑动。拖拽真实视图 1:1 跟手，松手按位移/速度
+ * 判定换页并速度连续滑完；点底栏同样滑动切页（跨页滑过中间页）。
+ * 二级页（工具下级/分组/免责声明/扫码/节点编辑）仍是独立 Activity
+ * 压在壳上，返回壳时当前页 onPageResume 刷新。
+ */
+class IflyShellActivity : ThemedActivity() {
+    private val pages = arrayOfNulls<IflyPage>(4)
+    private val roots = arrayOfNulls<View>(4)
+    private lateinit var pager: FrameLayout
+    private var current = 0
+    private var pendingTarget = -1
+    private var offsetPx = 0f
+    private var settleAnim: android.animation.ValueAnimator? = null
+    private var shellResumed = false
+    private var pageActive = false
+
+    // 拖拽状态
+    private var downX = 0f
+    private var downY = 0f
+    private var engaged = false
+    private var blocked = false
+    private var swallowing = false
+    private var engageDx = 0f
+    private var dragTarget = -1
+    private var tracker: android.view.VelocityTracker? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        IflyUi.noWindowTransition(this)
+        IflyUi.load(this)
+        IflyUi.applyStatusBar(this)
+        current = when {
+            intent?.data?.scheme == "energy" -> 0
+            intent?.hasExtra("importTexts") == true -> 2
+            savedInstanceState != null ->
+                savedInstanceState.getInt("ifly_page", 0).coerceIn(0, 3)
+            else -> (intent?.getIntExtra("ifly_page", 0) ?: 0).coerceIn(0, 3)
+        }
+        intent?.removeExtra("ifly_page")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = IflyUi.pageBackground(context)
+        }
+        pager = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            clipChildren = true
+            clipToPadding = true
+        }
+        root.addView(pager)
+        root.addView(IflyUi.bottomNav(this, current, onSelect = { showPage(it) }))
+        setContentView(root)
+        ensurePage(current)
+        layoutPages()
+        // 首帧后预建邻页，第一次滑动就是真实双页并排，不临时建页抢帧
+        pager.post { ensurePage(current - 1); ensurePage(current + 1); layoutPages() }
+    }
+
+    private fun createPage(index: Int): IflyPage = when (index) {
+        0 -> IflyHomeActivity(this)
+        1 -> SstpLiteActivity(this)
+        2 -> IflyConfigActivity(this)
+        else -> IflyToolsActivity(this)
+    }
+
+    private fun ensurePage(index: Int) {
+        if (index !in 0..3 || pages[index] != null) return
+        val page = createPage(index)
+        pages[index] = page
+        val view = page.onCreatePage()
+        roots[index] = view
+        pager.addView(view, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        layoutPages()
+    }
+
+    /** 四页按 (i-current)*宽+拖拽偏移 并排定位；离屏页 INVISIBLE
+     *  （不绘制、不抢焦点/无障碍，动画 View 的 isShown 也随之停绘）。 */
+    private fun layoutPages() {
+        val w = pager.width
+        if (w <= 0) {
+            pager.post { layoutPages() }
+            return
+        }
+        for (i in 0..3) {
+            val view = roots[i] ?: continue
+            val x = (i - current) * w + offsetPx
+            view.translationX = x
+            view.visibility =
+                if (kotlin.math.abs(x) < w) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
+    private fun resumeCurrentPage() {
+        if (!shellResumed || pageActive) return
+        ensurePage(current)
+        pages[current]?.onPageResume()
+        pageActive = true
+    }
+
+    private fun pauseCurrentPage() {
+        if (!pageActive) return
+        pages[current]?.onPagePause()
+        pageActive = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        shellResumed = true
+        IflyUi.load(this)
+        IflyUi.applyStatusBar(this)
+        resumeCurrentPage()
+    }
+
+    override fun onPause() {
+        pauseCurrentPage()
+        shellResumed = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        settleAnim?.cancel()
+        tracker?.recycle(); tracker = null
+        for (page in pages) try { page?.onPageDestroy() } catch (_: Throwable) {}
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("ifly_page", if (pendingTarget in 0..3) pendingTarget else current)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        when {
+            intent.data?.scheme == "energy" -> {
+                showPage(0)
+                ensurePage(0)
+                pages[0]?.onPageNewIntent(intent)
+            }
+            intent.hasExtra("importTexts") -> {
+                ensurePage(2)
+                showPage(2)
+                pages[2]?.onPageNewIntent(intent)
+            }
+            intent.hasExtra("ifly_page") -> {
+                showPage(intent.getIntExtra("ifly_page", current).coerceIn(0, 3))
+                intent.removeExtra("ifly_page")
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        // 只转发当前页：仪表盘/地球共用同一 VPN 请求码，转发全部会重复提示
+        pages[current]?.onPageActivityResult(requestCode, resultCode, data)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (settleAnim?.isRunning == true) return
+        if (current != 0) showPage(0) else moveTaskToBack(true)
+    }
+
+    /** 点底栏/程序切页：滑动到目标页（跨页滑过中间页）。 */
+    fun showPage(to: Int) {
+        if (to !in 0..3 || to == current || settleAnim?.isRunning == true) return
+        ensurePage(to)
+        settle(to, 0f)
+    }
+
+    /** 滑完到目标页（to==current 为弹回）。时长按剩余距离/手指速度算，
+     *  速度连续不顿挫；胶囊同一时长同步。 */
+    private fun settle(to: Int, velocityDp: Float) {
+        val w = pager.width.takeIf { it > 0 }
+            ?: resources.displayMetrics.widthPixels
+        val from = current
+        val start = offsetPx
+        val end = -(to - from) * w.toFloat()
+        val distance = kotlin.math.abs(end - start)
+        if (distance < 1f) {
+            offsetPx = 0f
+            layoutPages()
+            IflyUi.settleNavFor(this, from, to, 1f, 0)
+            finishSettle(to)
+            return
+        }
+        val density = resources.displayMetrics.density
+        val speed = maxOf(kotlin.math.abs(velocityDp), 1100f)
+        val duration = (distance / density / speed * 1000f).toLong()
+            .coerceIn(170L, if (kotlin.math.abs(to - from) > 1) 420L else 330L)
+        pendingTarget = to
+        IflyUi.markNavBusy(duration + 60)
+        val fraction = if (to == from) 0f
+            else (start / end).coerceIn(0f, 1f)
+        if (to == from) IflyUi.springNavFor(this, from, dragTarget, duration)
+        else IflyUi.settleNavFor(this, from, to, fraction, duration)
+        settleAnim?.cancel()
+        settleAnim = android.animation.ValueAnimator.ofFloat(start, end).apply {
+            this.duration = duration
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener {
+                offsetPx = it.animatedValue as Float
+                layoutPages()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    offsetPx = 0f
+                    finishSettle(to)
+                }
+                override fun onAnimationCancel(a: android.animation.Animator) {
+                    offsetPx = 0f
+                    finishSettle(to)
+                }
+            })
+            start()
+        }
+    }
+
+    private fun finishSettle(to: Int) {
+        pendingTarget = -1
+        if (to != current) {
+            pauseCurrentPage()
+            current = to
+            currentFocus?.clearFocus()
+        }
+        layoutPages()
+        resumeCurrentPage()
+        pager.post { ensurePage(current - 1); ensurePage(current + 1); layoutPages() }
+    }
+
+    /** 原始位移→页面位移：有目标页 1:1，边缘方向橡皮筋。 */
+    private fun shiftFor(raw: Float, width: Int): Float {
+        val target = current + if (raw < 0) 1 else -1
+        if (target in 0..3) return raw.coerceIn(-width.toFloat(), width.toFloat())
+        val limit = width * 0.22f
+        val a = kotlin.math.abs(raw)
+        return kotlin.math.sign(raw) * limit * (1f - kotlin.math.exp(-a / limit))
+    }
+
+    private fun inHorizontalScroller(view: View, x: Float, y: Float): Boolean {
+        if (view is android.widget.HorizontalScrollView ||
+            view is android.widget.Switch || view is android.widget.SeekBar) return true
+        if (view !is ViewGroup) return false
+        for (i in view.childCount - 1 downTo 0) {
+            val c = view.getChildAt(i)
+            if (c.visibility != View.VISIBLE) continue
+            val cx = x - c.left + view.scrollX
+            val cy = y - c.top + view.scrollY
+            if (cx >= 0 && cx < c.width && cy >= 0 && cy < c.height)
+                return inHorizontalScroller(c, cx, cy)
+        }
+        return false
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (settleAnim?.isRunning == true) return true // 滑动动画中不接触摸防打架
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x; downY = ev.y; engaged = false; swallowing = false; dragTarget = -1
+                tracker?.recycle()
+                tracker = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
+                val loc = IntArray(2); pager.getLocationOnScreen(loc)
+                blocked = inHorizontalScroller(pager, ev.rawX - loc[0], ev.rawY - loc[1])
+                val screenH = resources.displayMetrics.heightPixels
+                if (ev.rawY > screenH - IflyUi.dp(this, 110)) blocked = true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                tracker?.addMovement(ev)
+                if (swallowing) return true
+                if (blocked) return super.dispatchTouchEvent(ev)
+                val dx = ev.x - downX
+                val dy = ev.y - downY
+                if (!engaged) {
+                    if (kotlin.math.abs(dx) > IflyUi.dp(this, 12) &&
+                        kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
+                        engaged = true
+                        engageDx = dx
+                        ensurePage(current - 1); ensurePage(current + 1)
+                        val cancel = MotionEvent.obtain(ev)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                    } else return super.dispatchTouchEvent(ev)
+                }
+                IflyUi.markNavBusy(120) // 拖拽中暂停地球/波形 ticker 抢帧
+                val raw = dx - engageDx
+                val w = pager.width.takeIf { it > 0 }
+                    ?: resources.displayMetrics.widthPixels
+                offsetPx = shiftFor(raw, w)
+                dragTarget = current + if (raw < 0) 1 else -1
+                layoutPages()
+                val progress = kotlin.math.abs(offsetPx) / w
+                IflyUi.dragNavFor(this, current, dragTarget, progress)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (engaged) {
+                    engaged = false
+                    swallowing = true // 已接管的手势多指后继续吞完，不回给子 View
+                    settle(current, 0f)
+                    dragTarget = -1
+                }
+                blocked = true
+                tracker?.recycle(); tracker = null
+                return super.dispatchTouchEvent(ev)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                tracker?.addMovement(ev)
+                val vxDp = if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                    tracker?.computeCurrentVelocity(1000)
+                    (tracker?.xVelocity ?: 0f) / resources.displayMetrics.density
+                } else 0f
+                tracker?.recycle(); tracker = null
+                if (swallowing) { swallowing = false; return true }
+                if (!engaged) return super.dispatchTouchEvent(ev)
+                engaged = false
+                val w = pager.width.takeIf { it > 0 }
+                    ?: resources.displayMetrics.widthPixels
+                val progress = kotlin.math.abs(offsetPx) / w
+                val flingTarget = when {
+                    vxDp <= -600f -> current + 1
+                    vxDp >= 600f -> current - 1
+                    else -> -1
+                }
+                val target = when {
+                    flingTarget in 0..3 &&
+                        (flingTarget == dragTarget || progress > 0.05f) -> flingTarget
+                    progress >= 0.22f && dragTarget in 0..3 -> dragTarget
+                    else -> current
+                }
+                if (target != current) ensurePage(target)
+                settle(target, vxDp)
+                dragTarget = -1
+                return true
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+}
 
 /** 底图：渐变 + 禅石同心圆纹 + 圆相弧 + 柔和色块，全部低透明，文字可读。 */
 class IflyBgDrawable(
@@ -1359,7 +1297,7 @@ class IflyBgDrawable(
 }
 
 /** 仪表盘首页。 */
-class IflyHomeActivity : ThemedActivity() {
+class IflyHomeActivity(host: Activity) : IflyPage(host) {
     private lateinit var statusChip: TextView
     private lateinit var nodeName: TextView
     private lateinit var nodeServer: TextView
@@ -1386,11 +1324,6 @@ class IflyHomeActivity : ThemedActivity() {
     private val downHistory = ArrayDeque<Float>()
     private var inRefresh = false
     private lateinit var notesView: IflyParticleGlobeView
-    private val swipe by lazy { IflyUi.SwipeNav(this, 0) }
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (swipe.onTouch(ev)) return true
-        return super.dispatchTouchEvent(ev)
-    }
     private val handler = Handler(Looper.getMainLooper())
     private var lastUp = 0L
     private var lastDown = 0L
@@ -1406,13 +1339,8 @@ class IflyHomeActivity : ThemedActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
-        IflyUi.noWindowTransition(this)
-        IflyUi.load(this)
-        IflyUi.applyStatusBar(this)
-        connector = SstpLiteConnector(this)
+    override fun onCreatePage(): View {
+        connector = SstpLiteConnector(host)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = IflyUi.pageBackground(context)
@@ -1771,14 +1699,11 @@ class IflyHomeActivity : ThemedActivity() {
 
         scroll.addView(content)
         root.addView(scroll)
-        root.addView(IflyUi.bottomNav(this, 0))
-        setContentView(root)
         handleShortcut(intent)
+        return root
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
+    override fun onPageNewIntent(intent: Intent) {
         handleShortcut(intent)
     }
 
@@ -1812,9 +1737,6 @@ class IflyHomeActivity : ThemedActivity() {
             } catch (e: Throwable) { IflyUi.log("shortcut", e) }
         }, 600)
     }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { moveTaskToBack(true) }
 
     private fun paintOutbound() {
         val mode = IflyOutbound.currentMode()
@@ -1868,25 +1790,24 @@ class IflyHomeActivity : ThemedActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        IflyUi.syncPageBackground(this) // 2.1.41 第一页回页同步背景
-        IflyUi.replayNav(this)
+    override fun onPageResume() {
         paintModeSeg()
         if (outboundBtns.isNotEmpty()) paintOutbound()
-        try { svcConn.connect(this, svcCallback) } catch (_: Throwable) {}
+        try { svcConn.connect(host, svcCallback) } catch (_: Throwable) {}
+        handler.removeCallbacks(ticker)
         handler.post(ticker)
     }
 
-    override fun onPause() {
+    override fun onPagePause() {
         handler.removeCallbacks(ticker)
-        try { svcConn.disconnect(this) } catch (_: Throwable) {}
-        super.onPause()
+        try { svcConn.disconnect(host) } catch (_: Throwable) {}
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
+    override fun onPageDestroy() {
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    override fun onPageActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         connector.onActivityResult(requestCode, resultCode)
     }
 
@@ -2049,12 +1970,7 @@ class IflyHomeActivity : ThemedActivity() {
 }
 
 /** 配置页（新界面接管旧节点列表）：分组标签+流量条+操作栏+节点列表。 */
-class IflyConfigActivity : ThemedActivity() {
-    private val swipe by lazy { IflyUi.SwipeNav(this, 2) }
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (swipe.onTouch(ev)) return true
-        return super.dispatchTouchEvent(ev)
-    }
+class IflyConfigActivity(host: Activity) : IflyPage(host) {
     private var lastLatencySig = ""
     private var lastTrafficSig = ""
     private var wasTesting = false
@@ -2134,12 +2050,7 @@ class IflyConfigActivity : ThemedActivity() {
         io.nekohasekai.sagernet.database.GroupRepo.currentId()
     } catch (_: Throwable) { -1L }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
-        IflyUi.noWindowTransition(this)
-        IflyUi.load(this)
-        IflyUi.applyStatusBar(this)
+    override fun onCreatePage(): View {
         // 配置页根布局（2.1.29 加号已移右上角，不再右下悬浮）
         val root = FrameLayout(this).apply { background = IflyUi.pageBackground(context) }
         val column = LinearLayout(this).apply {
@@ -2284,15 +2195,11 @@ class IflyConfigActivity : ThemedActivity() {
         card.addView(scroll)
         content.addView(card)
         column.addView(content)
-        column.addView(IflyUi.bottomNav(this, 2))
         root.addView(column)
-        setContentView(root)
         renderNodes()
         handleImportTexts(intent)
+        return root
     }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { IflyUi.goPage(this, 2, 0) }
 
     private fun paintActBtns() {
         actBtns.forEachIndexed { i, btn ->
@@ -2347,10 +2254,7 @@ class IflyConfigActivity : ThemedActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        IflyUi.syncPageBackground(this) // 2.1.41 配置页回页同步背景
-        IflyUi.replayNav(this)
+    override fun onPageResume() {
         try { io.nekohasekai.sagernet.group.SubscriptionQueue.register(subCallback) } catch (_: Throwable) {}
         handler.removeCallbacks(ticker)
         handler.post(ticker)
@@ -2359,10 +2263,13 @@ class IflyConfigActivity : ThemedActivity() {
             renderTabs()
         }
     }
-    override fun onPause() {
+    override fun onPagePause() {
         handler.removeCallbacks(ticker)
         try { io.nekohasekai.sagernet.group.SubscriptionQueue.unregister(subCallback) } catch (_: Throwable) {}
-        super.onPause()
+    }
+
+    override fun onPageDestroy() {
+        handler.removeCallbacksAndMessages(null)
     }
 
     private fun members() = try {
@@ -2480,7 +2387,7 @@ class IflyConfigActivity : ThemedActivity() {
                 when (i) {
                     0 -> try {
                         val g = io.nekohasekai.sagernet.database.GroupRepo.get(currentGid())
-                        startActivity(e.profileSettingsIntent(this@IflyConfigActivity, g?.url?.isNotEmpty() == true))
+                        startActivity(e.profileSettingsIntent(host, g?.url?.isNotEmpty() == true))
                     } catch (ex: Throwable) {
                         Toast.makeText(this, "打开编辑失败: ${ex.message}", Toast.LENGTH_LONG).show()
                     }
@@ -2938,9 +2845,7 @@ class IflyConfigActivity : ThemedActivity() {
             }.show().also { IflyUi.styleDialog(it) }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
+    override fun onPageActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == REQ_IMPORT_FILE && resultCode == Activity.RESULT_OK) {
             val uri = data?.data
             if (uri != null) {
@@ -2950,9 +2855,7 @@ class IflyConfigActivity : ThemedActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
+    override fun onPageNewIntent(intent: Intent) {
         handleImportTexts(intent)
     }
 
@@ -3007,24 +2910,8 @@ class IflyConfigActivity : ThemedActivity() {
 }
 
 /** 工具页（新界面）：入口卡片，点卡进旧下级页，底栏保留。 */
-class IflyToolsActivity : ThemedActivity() {
-    override fun onResume() {
-        super.onResume(); IflyUi.replayNav(this)
-        IflyUi.syncPageBackground(this)
-    }
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { IflyUi.goPage(this, 3, 0) }
-    private val swipe by lazy { IflyUi.SwipeNav(this, 3) }
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (swipe.onTouch(ev)) return true
-        return super.dispatchTouchEvent(ev)
-    }
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
-        IflyUi.noWindowTransition(this)
-        IflyUi.load(this)
-        IflyUi.applyStatusBar(this)
+class IflyToolsActivity(host: Activity) : IflyPage(host) {
+    override fun onCreatePage(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground(context)
         }
@@ -3075,8 +2962,7 @@ class IflyToolsActivity : ThemedActivity() {
         }
         scroll.addView(content)
         root.addView(scroll)
-        root.addView(IflyUi.bottomNav(this, 3))
-        setContentView(root)
+        return root
     }
 }
 
@@ -3361,7 +3247,7 @@ class IflyParticleFlowView(ctx: Context) : View(ctx) {
             if (!running) return
             level += (levelTarget - level) * 0.12f
             phase += 0.014f + level * 0.10f
-            if (!IflyUi.navBusy()) invalidate()
+            if (!IflyUi.navBusy() && isShown) invalidate()
             postDelayed(this, 50)
         }
     }
@@ -3767,7 +3653,7 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
             if (!running) return
             level += (levelTarget - level) * 0.12f
             phase += if (active) 0.045f + level * 0.16f else 0.012f
-            if (!IflyUi.navBusy()) invalidate()
+            if (!IflyUi.navBusy() && isShown) invalidate()
             postDelayed(this, 50)
         }
     }
@@ -3858,7 +3744,7 @@ class IflyParticleGlobeView(ctx: Context) : View(ctx) {
             if (!running) return
             level += (levelTarget - level) * 0.12f
             phase += if (active) 0.020f + level * 0.06f else 0.006f
-            if (!IflyUi.navBusy()) invalidate()
+            if (!IflyUi.navBusy() && isShown) invalidate()
             postDelayed(this, 50)
         }
     }
@@ -3999,7 +3885,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             lastTick = now
             if (particleFlow || spinGlow || pulseSpread)
                 phase += dt / 1000f * if (active) 0.55f else 0.22f
-            if (!IflyUi.navBusy()) invalidate() // 滑动中停绘防抢帧
+            if (!IflyUi.navBusy() && isShown) invalidate() // 滑动中停绘防抢帧
             postDelayed(this, 33)
         }
     }

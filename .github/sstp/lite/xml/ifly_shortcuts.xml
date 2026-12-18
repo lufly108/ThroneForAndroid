@@ -10,7 +10,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="io.nekohasekai.sagernet"
-            android:targetClass="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:targetClass="io.nekohasekai.sagernet.ui.IflyShellActivity"
             android:data="energy://shortcut/toggle" />
     </shortcut>
     <shortcut
@@ -22,7 +22,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="io.nekohasekai.sagernet"
-            android:targetClass="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:targetClass="io.nekohasekai.sagernet.ui.IflyShellActivity"
             android:data="energy://shortcut/enable" />
     </shortcut>
     <shortcut
@@ -34,7 +34,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="io.nekohasekai.sagernet"
-            android:targetClass="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:targetClass="io.nekohasekai.sagernet.ui.IflyShellActivity"
             android:data="energy://shortcut/disable" />
     </shortcut>
     <shortcut
@@ -46,7 +46,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="io.nekohasekai.sagernet"
-            android:targetClass="io.nekohasekai.sagernet.ui.IflyHomeActivity"
+            android:targetClass="io.nekohasekai.sagernet.ui.IflyShellActivity"
             android:data="energy://shortcut/scan" />
     </shortcut>
 </shortcuts>

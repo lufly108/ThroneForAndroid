@@ -945,7 +945,7 @@ class SstpLiteVpnService : VpnService() {
             )
         }
         val pi = PendingIntent.getActivity(
-            this, 0, Intent(this, SstpLiteActivity::class.java),
+            this, 0, Intent(this, IflyShellActivity::class.java).putExtra("ifly_page", 1),
             PendingIntent.FLAG_IMMUTABLE
         )
         return androidx.core.app.NotificationCompat.Builder(this, CHANNEL)
@@ -964,14 +964,9 @@ class SstpLiteVpnService : VpnService() {
     }
 }
 
-class SstpLiteActivity : ThemedActivity() {
+class SstpLiteActivity(host: Activity) : IflyPage(host) {
     private lateinit var statusChip: TextView
     private lateinit var connector: SstpLiteConnector
-    private val swipe by lazy { IflyUi.SwipeNav(this, 1) }
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (swipe.onTouch(ev)) return true
-        return super.dispatchTouchEvent(ev)
-    }
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val subViews = mutableMapOf<Long, TextView>()
     private lateinit var frontBox: LinearLayout
@@ -994,10 +989,7 @@ class SstpLiteActivity : ThemedActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        IflyUi.syncPageBackground(this)
-        IflyUi.replayNav(this)
+    override fun onPageResume() {
         IflyChain.invalidate()
         syncLists(force = true)
         refreshStatus()
@@ -1063,10 +1055,9 @@ class SstpLiteActivity : ThemedActivity() {
         }
     }
 
-    override fun onPause() { handler.removeCallbacks(ticker); super.onPause() }
+    override fun onPagePause() { handler.removeCallbacks(ticker) }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { IflyUi.goPage(this, 1, 0) }
+    override fun onPageDestroy() { handler.removeCallbacksAndMessages(null) }
 
     private fun refreshLatencies() {
         try {
@@ -1349,13 +1340,8 @@ class SstpLiteActivity : ThemedActivity() {
             setOnClickListener { testNodes(key, ids(), label) }
         }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // 四页 onCreate 登记零转场（目标页自己登记才有效）
-        IflyUi.noWindowTransition(this)
-        IflyUi.load(this)
-        IflyUi.applyStatusBar(this)
-        connector = SstpLiteConnector(this)
+    override fun onCreatePage(): View {
+        connector = SstpLiteConnector(host)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = IflyUi.pageBackground(context)
@@ -1554,16 +1540,13 @@ class SstpLiteActivity : ThemedActivity() {
 
         scroll.addView(content)
         root.addView(scroll)
-        root.addView(IflyUi.bottomNav(this, 1))
-        setContentView(root)
         syncLists(force = true)
         refreshStatus()
         paintTestButtons()
+        return root
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
+    override fun onPageActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         connector.onActivityResult(requestCode, resultCode)
     }
 

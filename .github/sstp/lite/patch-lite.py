@@ -835,3 +835,96 @@ def _notif_stone():
                                  "R.drawable.ic_energy_stone"))
         print(f"[patch] {rel} 通知/磁贴图标 -> Energy 石")
 _notif_stone()
+
+
+# --- 2.2.11 单 Activity 重构 ---
+# 四主页面（仪表盘/地球/配置/工具）不再是独立 Activity，改为
+# IflyShellActivity 宿主的常驻页面控制器（IflyPage）。Manifest 只留
+# 壳为启动入口（singleTask + LAUNCHER/LEANBACK + 长按快捷菜单），
+# 旧四页条目删除；通知/抽屉/扫码入口改指壳并带 ifly_page 目标页。
+def _shell_activity():
+    import re
+    pp = pathlib.Path("app/src/main/AndroidManifest.xml")
+    ss = pp.read_text()
+    if "IflyShellActivity" in ss:
+        print("[patch] Manifest 已有 IflyShellActivity，跳过")
+        return
+    # 删旧四页条目：SstpLite/Config/Tools 是单行自闭合条目，
+    # Home 是带 intent-filter + shortcuts meta 的整块
+    for name in ("SstpLiteActivity", "IflyConfigActivity", "IflyToolsActivity"):
+        pat = re.compile(
+            r"        <activity\n"
+            r"            android:name=\"io\.nekohasekai\.sagernet\.ui\." + name + r"\"\n"
+            r"            android:configChanges=\"uiMode\"\n"
+            r"            android:label=\"[^\"]*\" />\n")
+        ss, n = pat.subn("", ss, count=1)
+        assert n == 1, f"Manifest {name} 条目没匹配到"
+    home_pat = re.compile(
+        r"        <!-- ifly_launcher_home: Energy 启动入口 -->\n"
+        r"        <activity\n"
+        r"            android:name=\"io\.nekohasekai\.sagernet\.ui\.IflyHomeActivity\".*?"
+        r"        </activity>\n", re.S)
+    shell_entry = """        <!-- ifly_shell: Energy 单 Activity 壳（四页常驻） -->
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.IflyShellActivity"
+            android:configChanges="uiMode"
+            android:exported="true"
+            android:label="Energy"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/ifly_shortcuts" />
+        </activity>
+"""
+    ss, n = home_pat.subn(shell_entry, ss, count=1)
+    assert n == 1, "Manifest IflyHomeActivity 整块没匹配到"
+    pp.write_text(ss)
+    print("[patch] Manifest 单 Activity 壳已就位，旧四页条目已删")
+
+    # 入口改指壳：抽屉（仪表盘/链式）、扫码回配置、通知点击
+    def _rw(rel, pairs):
+        p2 = pathlib.Path(rel)
+        s2 = p2.read_text()
+        for old, new in pairs:
+            assert old in s2, f"{rel} 没找到 {old[:70]!r}"
+            s2 = s2.replace(old, new)
+        p2.write_text(s2)
+        print(f"[patch] {rel} 入口 -> IflyShellActivity")
+
+    _rw("app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt", [
+        ("startActivity(android.content.Intent(this, SstpLiteActivity::class.java))",
+         "startActivity(android.content.Intent(this, IflyShellActivity::class.java)"
+         ".putExtra(\"ifly_page\", 1))"),
+        ("startActivity(android.content.Intent(this, IflyHomeActivity::class.java))",
+         "startActivity(android.content.Intent(this, IflyShellActivity::class.java))"),
+    ])
+    _rw("app/src/main/java/io/nekohasekai/sagernet/ui/ScannerActivity.kt", [
+        ("startActivity(Intent(this, IflyConfigActivity::class.java).apply {",
+         "startActivity(Intent(this, IflyShellActivity::class.java).apply {\n"
+         "            putExtra(\"ifly_page\", 2)"),
+    ])
+    _rw("app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt", [
+        ("import io.nekohasekai.sagernet.ui.IflyHomeActivity",
+         "import io.nekohasekai.sagernet.ui.IflyShellActivity"),
+        ("application, IflyHomeActivity::class.java",
+         "application, IflyShellActivity::class.java"),
+    ])
+    _rw("app/src/main/java/io/nekohasekai/sagernet/utils/PlatformNotifications.kt", [
+        ("import io.nekohasekai.sagernet.ui.IflyHomeActivity",
+         "import io.nekohasekai.sagernet.ui.IflyShellActivity"),
+        ("Intent(context, IflyHomeActivity::class.java)",
+         "Intent(context, IflyShellActivity::class.java)"),
+    ])
+_shell_activity()
