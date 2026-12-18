@@ -274,10 +274,11 @@ object IflyUi {
     fun log(tag: String, e: Throwable) {
         try { android.util.Log.w("Energy", tag + ": " + e.javaClass.simpleName + " " + (e.message ?: "")) } catch (_: Throwable) {}
     }
-    /** 2.2.4 顶栏统一固定值（老板：每页到顶栏固定值不一样会跳屏）：
-     *  四页同一公式 状态栏高+12dp，初始值与公式同值，insets 到达不跳。 */
+    /** 2.2.5 顶栏统一固定值（老板：空出太多顶栏，移到顶栏文字底部，
+     *  每一页都固定好）：四页同一公式 状态栏高+12dp，顶栏只留标题行
+     *  固定 48dp（无副标题空行），内容紧贴标题下方同一起点，切页不跳。 */
     const val TOP_GAP_DP = 12
-    const val HEADER_H_DP = 76
+    const val HEADER_H_DP = 48
     fun applyTopInset(view: View) {
         val ctx = view.context
         view.setPadding(dp(ctx, 16), dp(ctx, 24 + TOP_GAP_DP), dp(ctx, 16), dp(ctx, 8))
@@ -293,33 +294,23 @@ object IflyUi {
         } catch (e: Throwable) { log("applyTopInset", e) }
     }
 
-    /** 2.2.4 四页统一顶栏：固定高 76dp、标题 28sp、副标题占位行固定，
-     *  有无副标题/右侧按钮都不改变标题位置与下方内容起点，切页不跳。 */
-    fun pageHeader(ctx: Context, titleText: String, subtitle: String = "",
+    /** 2.2.5 四页统一顶栏：固定高 48dp、只有标题一行（28sp 垂直居中），
+     *  不留副标题空行；右侧按钮（配置页加号 48dp）不撑高，
+     *  四页标题位置与下方内容起点完全一致，内容紧贴标题下方。 */
+    fun pageHeader(ctx: Context, titleText: String,
                    trailing: View? = null): LinearLayout =
         LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, HEADER_H_DP))
-            addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
+            addView(TextView(ctx).apply {
+                text = titleText; textSize = 28f
+                typeface = Typeface.DEFAULT_BOLD; setTextColor(TEXT)
+                includeFontPadding = false; maxLines = 1
+                gravity = Gravity.CENTER_VERTICAL
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, dp(ctx, HEADER_H_DP), 1f)
-                addView(TextView(ctx).apply {
-                    text = titleText; textSize = 28f
-                    typeface = Typeface.DEFAULT_BOLD; setTextColor(TEXT)
-                    includeFontPadding = false; maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 36))
-                })
-                addView(TextView(ctx).apply {
-                    text = subtitle; textSize = 13f; setTextColor(MUTED)
-                    includeFontPadding = false; maxLines = 1
-                    setPadding(0, dp(ctx, 4), 0, 0)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 22))
-                })
             })
             if (trailing != null) addView(trailing)
         }
@@ -1080,7 +1071,7 @@ class IflyHomeActivity : ThemedActivity() {
             orientation = LinearLayout.VERTICAL
             IflyUi.applyTopInset(this)
         }
-        // 2.2.4 统一顶栏固定值（副标题占位保留，切页不跳）
+        // 2.2.5 统一顶栏固定值 48dp，内容紧贴标题下方
         content.addView(IflyUi.pageHeader(this, "Energy"))
 
         // 模式切换：链式 / 单节点（电源按当前模式启动）
@@ -1805,7 +1796,7 @@ class IflyConfigActivity : ThemedActivity() {
             IflyUi.applyTopInset(this)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        // 2.2.4 统一顶栏固定值；加号仍右上角（2.1.29 老板定版）
+        // 2.2.5 统一顶栏固定值 48dp；加号仍右上角（2.1.29 老板定版）
         val head = IflyUi.pageHeader(this, "配置", trailing = ImageView(this).apply {
             setImageResource(R.drawable.ic_ifly_plus)
             setColorFilter(Color.WHITE)
@@ -1826,7 +1817,8 @@ class IflyConfigActivity : ThemedActivity() {
         // 分组标签（横向滚动，切换不重建整页）
         val tabScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setPadding(0, IflyUi.dp(this@IflyConfigActivity, 14), 0, IflyUi.dp(this@IflyConfigActivity, 4))
+            // 2.2.5 分组标签紧贴顶栏标题下方，与其他三页内容同一起点
+            setPadding(0, 0, 0, IflyUi.dp(this@IflyConfigActivity, 4))
         }
         tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tabScroll.addView(tabRow)

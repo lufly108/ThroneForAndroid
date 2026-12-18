@@ -981,7 +981,6 @@ class SstpLiteActivity : ThemedActivity() {
     private lateinit var globeView: IflyGlobePageView
     private lateinit var frontTestBtn: Button
     private lateinit var landTestBtn: Button
-    private lateinit var connectBtn: Button
     private var lastSig = ""
     private var lastCurrentSig = ""
     private var lastTestSig = ""
@@ -1336,8 +1335,9 @@ class SstpLiteActivity : ThemedActivity() {
             orientation = LinearLayout.VERTICAL
             IflyUi.applyTopInset(this)
         }
-        // 2.2.4 统一顶栏固定值，与仪表盘/配置/工具同高同位
-        content.addView(IflyUi.pageHeader(this, "Energy", "地球 · 实时链路，粒子流动"))
+        // 2.2.5 统一顶栏固定值 48dp，与仪表盘/配置/工具同高同位，
+        // 地球卡紧贴标题下方（副标题行删除，不再空出一排）
+        content.addView(IflyUi.pageHeader(this, "Energy"))
 
         // 放大版动态地球：整页主角，链式/单节点都能显示
         val globeCard = LinearLayout(this).apply {
@@ -1402,7 +1402,8 @@ class SstpLiteActivity : ThemedActivity() {
         content.addView(globeCard)
 
         // 2.2.4 删「当前链路」卡换「动态效果」切换（老板定版预览）：
-        // 两组开关真控地球动画并持久化；连接按钮保留在卡底，功能不丢。
+        // 两组开关真控地球动画并持久化。2.2.5 老板：断开那一排删了，
+        // 连接/断开走仪表盘电源按钮，地球页不再放连接按钮行。
         val dynCard = IflyUi.card(this)
         val dynHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1458,39 +1459,6 @@ class SstpLiteActivity : ThemedActivity() {
         dynCard.addView(IflyUi.muted(this, "关闭可省电，不影响连接").apply {
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 2), 0, 0)
         })
-        val actionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
-        }
-        actionRow.addView(IflyUi.muted(this, "已连接时点节点随点随用").apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        connectBtn = IflyUi.pillButton(this, "连接链式", true).apply {
-            minWidth = IflyUi.dp(this@SstpLiteActivity, 116)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, IflyUi.dp(this@SstpLiteActivity, 46))
-            contentDescription = "连接或断开"
-            setOnClickListener {
-                statusChip.text = "处理中…"
-                isEnabled = false
-                val msg = if (IflyChain.connMode(this@SstpLiteActivity) == 1) {
-                    IflyChain.toggleSingle(this@SstpLiteActivity)
-                } else {
-                    IflyChain.toggle(this@SstpLiteActivity)
-                }
-                if (msg.contains("失败") || msg.contains("没有") || msg.contains("先")) {
-                    Toast.makeText(this@SstpLiteActivity, msg, Toast.LENGTH_LONG).show()
-                }
-                postDelayed({
-                    isEnabled = true
-                    renderCurrent(force = true)
-                    refreshStatus()
-                }, 1500)
-            }
-        }
-        actionRow.addView(connectBtn)
-        dynCard.addView(actionRow)
         content.addView(dynCard)
 
         // 前置节点列表：自己的全部测速按钮/状态
@@ -1555,7 +1523,6 @@ class SstpLiteActivity : ThemedActivity() {
     private fun refreshStatus() {
         if (!::statusChip.isInitialized) return
         val st = io.nekohasekai.sagernet.database.DataStore.serviceState
-        val mode = IflyChain.connMode(this)
         val actual = IflyChain.actualMode()
         IflyUi.setTextIfChanged(statusChip, when {
             st.connected && actual == 0 -> "链式已连接"
@@ -1568,15 +1535,6 @@ class SstpLiteActivity : ThemedActivity() {
             IflyUi.gradient(999, this)
         } else {
             IflyUi.rounded(android.graphics.Color.parseColor("#334155"), 999, this)
-        }
-        if (::connectBtn.isInitialized) {
-            IflyUi.setTextIfChanged(connectBtn, when {
-                (st.started || st.connected) && actual != mode ->
-                    if (mode == 0) "切换到链式" else "切换到 Energy"
-                st.started || st.connected -> "断开"
-                mode == 0 -> "连接链式"
-                else -> "连接 Energy"
-            })
         }
         renderCurrent()
     }
