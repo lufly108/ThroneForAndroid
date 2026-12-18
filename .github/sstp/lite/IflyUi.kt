@@ -585,6 +585,7 @@ object IflyUi {
     // 胶囊用 FlClash Curves.easeOut(0,0,0.58,1) 同时长滑动，图标/文字颜色随进度渐变。
     // goPage 记下出发页 + 已拖进度 + 剩余时长，目标页底栏创建/恢复时从该进度续滑，不跳位。
     var navFrom = -1
+    private var navSlideUntil = 0L
     private var navProgress = 0f
     private var navDuration = PAGE_MS
     // consumeNav 的 post 待执行标记：防 onResume 的 replayNav 抢先把胶囊归位造成一帧跳位
@@ -688,6 +689,8 @@ object IflyUi {
 
     /** 窗口零转场：新旧页瞬间替换、全程不透明，不给闪屏留中间帧。 */
     fun noWindowTransition(activity: Activity) {
+        // 滑动换页窗口动画进行中，目标页不要把入场动画清零
+        if (System.currentTimeMillis() < navSlideUntil) return
         try {
             if (android.os.Build.VERSION.SDK_INT >= 34) {
                 activity.overrideActivityTransition(
@@ -703,6 +706,12 @@ object IflyUi {
 
     /** 页面恢复时（CLEAR_TOP 复用旧页）补播胶囊滑动；无待播则归位选中。 */
     fun replayNav(activity: Activity) {
+        // CLEAR_TOP 复用旧页：清掉上次滑动残留的内容偏移，防跳位
+        try {
+            val root = (activity.findViewById<ViewGroup>(android.R.id.content))
+                ?.getChildAt(0) as? ViewGroup
+            root?.getChildAt(0)?.let { it.animate().cancel(); it.translationX = 0f }
+        } catch (e: Throwable) { log("replayNavReset", e) }
         val bar = navBars[activity] ?: return
         if (navFrom in 0..3 && navFrom != bar.selected) riseContent(activity)
         if (navPendingBar?.get() === bar) return // 胶囊续滑已排队，等它与转场同步起步
@@ -870,8 +879,8 @@ object IflyUi {
         // 2.1.21 固定底栏点击切换：原地淡入淡出，不整页横滑翻页；
         // 两页底栏同位置交叉淡化看起来固定不动，胶囊在新页内滑动到选中项。
         navFrom = from
-        navProgress = 0f
-        navDuration = PAGE_MS
+        navProgress = progress.coerceIn(0f, 1f)
+        navDuration = if (progress > 0f) tierDuration(tierFor(progress)) else PAGE_MS
         val cls = when (to) {
             0 -> IflyHomeActivity::class.java
             1 -> SstpLiteActivity::class.java
@@ -882,13 +891,26 @@ object IflyUi {
         // 入场无效，系统默认整页横滑回来=底栏跟着滑。改用启动时带
         // makeCustomAnimation(0,0) 零动画参数，目标页入场/出发页退场都无动画，
         // 两页全程不透明（不闪屏），底栏同位置不动，只胶囊滑动+内容微上浮。
-        val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
-        activity.startActivity(Intent(activity, cls).apply {
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }, opts.toBundle())
-        @Suppress("DEPRECATION")
-        activity.overridePendingTransition(0, 0)
-        noWindowTransition(activity)
+        if (progress > 0f) {
+            // 滑动换页：窗口动画从松手进度分档续滑，页面不先弹回再滑出；
+            // 底栏胶囊同进度同时长（consumeNav），内容与底栏同步不跳。
+            val (enter, exit) = slideAnims(to > from, tierFor(progress))
+            navSlideUntil = System.currentTimeMillis() + navDuration + 120
+            val opts = android.app.ActivityOptions.makeCustomAnimation(activity, enter, exit)
+            activity.startActivity(Intent(activity, cls).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }, opts.toBundle())
+            @Suppress("DEPRECATION")
+            activity.overridePendingTransition(enter, exit)
+        } else {
+            val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
+            activity.startActivity(Intent(activity, cls).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }, opts.toBundle())
+            @Suppress("DEPRECATION")
+            activity.overridePendingTransition(0, 0)
+            noWindowTransition(activity)
+        }
     }
 
     /**
@@ -909,8 +931,12 @@ object IflyUi {
         private fun root(): View? =
             (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
 
+        /** 只移内容区（根布局第一个子 View），底栏固定不动只胶囊同步。 */
+        private fun content(): View? = (root() as? ViewGroup)?.getChildAt(0)
+
         private fun inHorizontalScroller(view: View, x: Int, y: Int): Boolean {
-            if (view is android.widget.HorizontalScrollView) {
+            if (view is android.widget.HorizontalScrollView ||
+                view is android.widget.Switch || view is android.widget.SeekBar) {
                 val loc = IntArray(2); view.getLocationOnScreen(loc)
                 if (x in loc[0] until loc[0] + view.width &&
                     y in loc[1] until loc[1] + view.height) return true
@@ -933,8 +959,8 @@ object IflyUi {
         }
 
         fun onTouch(ev: MotionEvent): Boolean {
-            // 2.1.21：取消滑动翻页，固定底栏点击切换（老板要求，不要翻页生硬感）
-            return false
+            // 2.2.7 老板中途加项：恢复左右滑切四页。外部模型交叉审查后定版：
+            // 只移内容区、底栏固定、横向明显占优才接管并取消子控件按下态。
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = ev.x; downY = ev.y; engaged = false; dragTarget = -1
@@ -943,6 +969,9 @@ object IflyUi {
                     val r = root()
                     blocked = r != null && inHorizontalScroller(
                         r, ev.rawX.toInt(), ev.rawY.toInt())
+                    // 底栏区域不接管滑动，点底栏照常
+                    val screenH = activity.resources.displayMetrics.heightPixels
+                    if (ev.rawY > screenH - dp(activity, 110)) blocked = true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     tracker?.addMovement(ev)
@@ -950,8 +979,8 @@ object IflyUi {
                     val dx = ev.x - downX
                     val dy = ev.y - downY
                     if (!engaged) {
-                        if (kotlin.math.abs(dx) > dp(activity, 10) &&
-                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.4f) {
+                        if (kotlin.math.abs(dx) > dp(activity, 12) &&
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
                             engaged = true
                             engageDx = dx // 扣掉接管阈值，位移从 0 起 1:1 跟手不跳
                             val cancel = MotionEvent.obtain(ev)
@@ -960,7 +989,7 @@ object IflyUi {
                             cancel.recycle()
                         } else return false
                     }
-                    val r = root() ?: return true
+                    val r = content() ?: return true
                     r.animate().cancel()
                     val raw = dx - engageDx
                     val shift = shiftFor(raw, r.width)
@@ -971,6 +1000,17 @@ object IflyUi {
                     dragNav(activity, index, dragTarget, progress)
                     return true
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (engaged) {
+                        engaged = false
+                        val r = content()
+                        r?.animate()?.translationX(0f)?.setDuration(180)?.start()
+                        springNav(activity, index, dragTarget, 180)
+                        dragTarget = -1
+                    }
+                    tracker?.recycle(); tracker = null
+                    return false
+                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     tracker?.addMovement(ev)
                     val vxDp = if (ev.actionMasked == MotionEvent.ACTION_UP) {
@@ -980,7 +1020,7 @@ object IflyUi {
                     tracker?.recycle(); tracker = null
                     if (!engaged) return false
                     engaged = false
-                    val r = root()
+                    val r = content()
                     val width = r?.width ?: activity.resources.displayMetrics.widthPixels
                     val shift = r?.translationX ?: 0f
                     val progress = if (width > 0) kotlin.math.abs(shift) / width else 0f
