@@ -325,6 +325,62 @@ object IflyChain {
         } catch (_: Throwable) {}
     }
     /**
+     * 2.2.4 随点随用（老板：切换节点要断开重连才能变出口IP）：
+     * 已连接时点任意节点立即热切换——落地/前置重建链式配置并 reload，
+     * 单节点直接换选中并 reload，出口IP随之更新，不用手动断开。
+     * 未连接时只保存选择，不自动连接（保留 2.1.38 定版）。
+     */
+    fun selectNodeHot(ctx: android.content.Context,
+                      e: io.nekohasekai.sagernet.database.ProxyEntity): String = try {
+        val st = io.nekohasekai.sagernet.database.DataStore.serviceState
+        val started = st.started || st.connected
+        fun reload(msg: String): String {
+            switchingUntil = System.currentTimeMillis() + 4000
+            io.nekohasekai.sagernet.SagerNet.reloadService()
+            return msg
+        }
+        when (e.type) {
+            "sstp" -> {
+                prefs(ctx).edit().putLong("chain_landing", e.id).apply()
+                if (!started) "已选落地 ${e.displayName()}"
+                else {
+                    setConnMode(ctx, 0)
+                    val id = ensureChain(ctx)
+                    if (id < 0) "先选前置节点" else reload("已切换落地 ${e.displayName()}，出口更新中…")
+                }
+            }
+            "chain" -> {
+                io.nekohasekai.sagernet.database.DataStore.selectedProxy = e.id
+                setConnMode(ctx, 0)
+                if (started) reload("已切换 ${e.displayName()}，出口更新中…")
+                else "已选中 ${e.displayName()}"
+            }
+            else -> {
+                prefs(ctx).edit().putLong("chain_front", e.id)
+                    .putLong("single_node", e.id).apply()
+                when {
+                    started && connMode(ctx) == 0 -> {
+                        val id = ensureChain(ctx)
+                        if (id < 0) "先选 SSTP 落地节点"
+                        else reload("已切换前置 ${e.displayName()}，出口更新中…")
+                    }
+                    started -> {
+                        setConnMode(ctx, 1)
+                        io.nekohasekai.sagernet.database.DataStore.selectedProxy = e.id
+                        reload("已切换节点 ${e.displayName()}，出口更新中…")
+                    }
+                    connMode(ctx) == 1 -> {
+                        io.nekohasekai.sagernet.database.DataStore.selectedProxy = e.id
+                        "已选节点 ${e.displayName()}"
+                    }
+                    else -> { ensureChain(ctx); "已选前置 ${e.displayName()}" }
+                }
+            }
+        }
+    } catch (e2: Throwable) {
+        "切换失败: ${e2.javaClass.simpleName} ${e2.message ?: ""}".trim()
+    }
+    /**
      * 切换模式只开一个：运行中切换直接换选中配置并 reload 重连（旧模式随之关），
      * 不再只改偏好让两边状态重叠。未运行时只对齐选中配置。返回提示（空=无提示）。
      */
@@ -920,12 +976,12 @@ class SstpLiteActivity : ThemedActivity() {
     private val subViews = mutableMapOf<Long, TextView>()
     private lateinit var frontBox: LinearLayout
     private lateinit var landBox: LinearLayout
-    private lateinit var currentBox: LinearLayout
+    private lateinit var exitView: TextView
+    private lateinit var dynCount: TextView
     private lateinit var globeView: IflyGlobePageView
     private lateinit var frontTestBtn: Button
     private lateinit var landTestBtn: Button
     private lateinit var connectBtn: Button
-    private lateinit var modeChip: TextView
     private var lastSig = ""
     private var lastCurrentSig = ""
     private var lastTestSig = ""
@@ -988,10 +1044,10 @@ class SstpLiteActivity : ThemedActivity() {
         })
         for (e in fronts) {
             frontBox.addView(nodeRow(e, e.displayType(), e.id == IflyChain.frontId(this)) {
-                // 选节点只保存，不自动连接/重连，点下方连接才连
-                IflyChain.prefs(this).edit().putLong("chain_front", e.id).apply()
-                syncLists(force = true)
-                Toast.makeText(this, "已选前置，点下方连接", Toast.LENGTH_SHORT).show()
+                // 2.2.4 随点随用：已连接立即热切换，未连接只保存
+                val msg = IflyChain.selectNodeHot(this, e)
+                syncLists(force = true); refreshStatus()
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             })
         }
         val landings = sortedNodes(IflyChain.landings())
@@ -1001,9 +1057,9 @@ class SstpLiteActivity : ThemedActivity() {
         for (e in landings) {
             landBox.addView(nodeRow(e, e.displayAddress().ifEmpty { "SSTP" },
                 e.id == IflyChain.landingId(this)) {
-                IflyChain.prefs(this).edit().putLong("chain_landing", e.id).apply()
-                syncLists(force = true)
-                Toast.makeText(this, "已选落地，点下方连接", Toast.LENGTH_SHORT).show()
+                val msg = IflyChain.selectNodeHot(this, e)
+                syncLists(force = true); refreshStatus()
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             })
         }
     }
@@ -1102,45 +1158,51 @@ class SstpLiteActivity : ThemedActivity() {
         })
     }
 
+    private fun countryName(code: String): String = when (code) {
+        "HK" -> "香港"; "JP" -> "日本"; "KR" -> "韩国"; "SG" -> "新加坡"
+        "TW" -> "台湾"; "US" -> "美国"; "DE" -> "德国"; "GB" -> "英国"
+        "NL" -> "荷兰"; "AU" -> "澳大利亚"; "CA" -> "加拿大"; "FR" -> "法国"
+        else -> ""
+    }
+
+    /** 2.2.4 出口国家随节点动态更新（老板问没有动态更新出口国家）：
+     *  链式看落地、Energy 看单节点，点选/切换/连接状态变化即刷新。 */
     private fun renderCurrent(force: Boolean = false) {
-        if (!::currentBox.isInitialized) return
+        if (!::globeView.isInitialized) return
         val mode = IflyChain.connMode(this)
         val front = IflyChain.all().firstOrNull { it.id == IflyChain.frontId(this) }
         val landing = IflyChain.all().firstOrNull { it.id == IflyChain.landingId(this) }
         val single = IflyChain.all().firstOrNull { it.id == IflyChain.singleId(this) }
         val state = io.nekohasekai.sagernet.database.DataStore.serviceState
         val sig = listOf(
-            mode, front?.id, front?.latency, front?.displayName(),
-            landing?.id, landing?.latency, landing?.displayName(),
-            single?.id, single?.latency, single?.displayName(),
+            mode, front?.id, landing?.id, single?.id,
             state.connected, state.started, IflyChain.actualMode()
         ).joinToString("|")
         if (!force && sig == lastCurrentSig) return
         lastCurrentSig = sig
-        currentBox.removeAllViews()
+        val exit = if (mode == 0) landing else single
+        val ec = regionCode(exit)
+        if (::exitView.isInitialized) {
+            IflyUi.setTextIfChanged(exitView, when {
+                exit == null -> "出口国家：未选择节点"
+                ec == "--" -> "出口国家：-- · ${exit.displayName()}"
+                state.connected || state.started ->
+                    "出口国家：${countryName(ec)} $ec · 随节点动态更新"
+                else -> "出口国家：${countryName(ec)} $ec · 连接后生效"
+            })
+        }
         if (mode == 0) {
-            currentBox.addView(currentRow(front, "前置", front?.displayType() ?: "VLESS"))
-            currentBox.addView(currentRow(landing, "落地", "SSTP"))
-            val fc = regionCode(front)
-            val lc = regionCode(landing)
+            val fc = regionCode(front); val lc = regionCode(landing)
             globeView.setRoute(
-                state.connected || state.started,
-                true,
+                state.connected || state.started, true,
                 if (fc == "--") "前置" else "前置 $fc",
                 if (lc == "--") "落地" else "落地 $lc"
             )
         } else {
-            currentBox.addView(currentRow(single, "节点", single?.displayType() ?: "Energy"))
-            val sc = regionCode(single)
             globeView.setRoute(
-                state.connected || state.started,
-                false,
-                "",
-                if (sc == "--") "节点" else "节点 $sc"
+                state.connected || state.started, false, "",
+                if (ec == "--") "节点" else "节点 $ec"
             )
-        }
-        if (::modeChip.isInitialized) {
-            IflyUi.setTextIfChanged(modeChip, if (mode == 0) "链式" else "Energy")
         }
     }
 
@@ -1274,13 +1336,8 @@ class SstpLiteActivity : ThemedActivity() {
             orientation = LinearLayout.VERTICAL
             IflyUi.applyTopInset(this)
         }
-        content.addView(TextView(this).apply {
-            text = "Energy"; textSize = 28f; setTextColor(IflyUi.TEXT)
-            typeface = Typeface.DEFAULT_BOLD
-        })
-        content.addView(IflyUi.muted(this, "地球 · 实时链路，粒子流动").apply {
-            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 4), 0, IflyUi.dp(this@SstpLiteActivity, 14))
-        })
+        // 2.2.4 统一顶栏固定值，与仪表盘/配置/工具同高同位
+        content.addView(IflyUi.pageHeader(this, "Energy", "地球 · 实时链路，粒子流动"))
 
         // 放大版动态地球：整页主角，链式/单节点都能显示
         val globeCard = LinearLayout(this).apply {
@@ -1334,38 +1391,79 @@ class SstpLiteActivity : ThemedActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         globeCard.addView(globeView)
-        globeCard.addView(TextView(this).apply {
-            text = "粒子流速随连接状态变化 · 地球缓缓自转"
+        exitView = TextView(this).apply {
+            text = "出口国家：-- · 随节点动态更新"
             textSize = 13f
             gravity = android.view.Gravity.CENTER
             setTextColor(android.graphics.Color.parseColor("#A5F3FC"))
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 4), 0, 0)
-        })
+        }
+        globeCard.addView(exitView)
         content.addView(globeCard)
 
-        // 当前链路 + 连接按钮（选节点不自动连接，功能不丢）
-        val currentCard = IflyUi.card(this)
-        val currentHead = LinearLayout(this).apply {
+        // 2.2.4 删「当前链路」卡换「动态效果」切换（老板定版预览）：
+        // 两组开关真控地球动画并持久化；连接按钮保留在卡底，功能不丢。
+        val dynCard = IflyUi.card(this)
+        val dynHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
-        currentHead.addView(IflyUi.title(this, "当前链路").apply {
+        dynHead.addView(IflyUi.title(this, "动态效果").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        modeChip = IflyUi.chip(this, if (IflyChain.connMode(this) == 0) "链式" else "Energy").apply {
-            setTextColor(IflyUi.BLUE)
-            typeface = Typeface.DEFAULT_BOLD
+        dynCount = IflyUi.chip(this, "已开启 2/2").apply {
+            setTextColor(IflyUi.BLUE); typeface = Typeface.DEFAULT_BOLD
         }
-        currentHead.addView(modeChip)
-        currentCard.addView(currentHead)
-        currentBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        currentCard.addView(currentBox)
+        dynHead.addView(dynCount)
+        dynCard.addView(dynHead)
+        val dynPrefs = IflyChain.prefs(this)
+        fun paintDynCount() {
+            val n = (if (globeView.particleFlow) 1 else 0) + (if (globeView.spinGlow) 1 else 0)
+            IflyUi.setTextIfChanged(dynCount, "已开启 $n/2")
+        }
+        fun dynRow(title: String, sub: String, key: String,
+                   apply: (Boolean) -> Unit): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0,
+                    IflyUi.dp(this@SstpLiteActivity, 10))
+                addView(LinearLayout(this@SstpLiteActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(this@SstpLiteActivity).apply {
+                        text = title; textSize = 16f
+                        typeface = Typeface.DEFAULT_BOLD; setTextColor(IflyUi.TEXT)
+                    })
+                    addView(IflyUi.muted(this@SstpLiteActivity, sub, 13f))
+                })
+                addView(android.widget.Switch(this@SstpLiteActivity).apply {
+                    isChecked = dynPrefs.getBoolean(key, true)
+                    apply(isChecked)
+                    contentDescription = title
+                    setOnCheckedChangeListener { _, on ->
+                        dynPrefs.edit().putBoolean(key, on).apply()
+                        apply(on); paintDynCount()
+                    }
+                })
+            }
+        dynCard.addView(dynRow("粒子流动", "沿链路流动，流速随连接状态变化", "globe_particle") {
+            globeView.particleFlow = it
+        })
+        dynCard.addView(dynRow("地球自转 + 呼吸光晕", "地球缓缓自转，节点呼吸发光", "globe_spin") {
+            globeView.spinGlow = it
+        })
+        paintDynCount()
+        dynCard.addView(IflyUi.muted(this, "关闭可省电，不影响连接").apply {
+            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 2), 0, 0)
+        })
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(0, IflyUi.dp(this@SstpLiteActivity, 10), 0, 0)
         }
-        actionRow.addView(IflyUi.muted(this, "选好节点后点连接，不自动连接").apply {
+        actionRow.addView(IflyUi.muted(this, "已连接时点节点随点随用").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         connectBtn = IflyUi.pillButton(this, "连接链式", true).apply {
@@ -1392,8 +1490,8 @@ class SstpLiteActivity : ThemedActivity() {
             }
         }
         actionRow.addView(connectBtn)
-        currentCard.addView(actionRow)
-        content.addView(currentCard)
+        dynCard.addView(actionRow)
+        content.addView(dynCard)
 
         // 前置节点列表：自己的全部测速按钮/状态
         val frontCard = IflyUi.card(this)

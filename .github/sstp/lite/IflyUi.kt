@@ -274,21 +274,55 @@ object IflyUi {
     fun log(tag: String, e: Throwable) {
         try { android.util.Log.w("Energy", tag + ": " + e.javaClass.simpleName + " " + (e.message ?: "")) } catch (_: Throwable) {}
     }
-    /** 顶部留白跟随状态栏 insets，不再硬编码 44dp；insets 为 0 时保底 44dp。 */
+    /** 2.2.4 顶栏统一固定值（老板：每页到顶栏固定值不一样会跳屏）：
+     *  四页同一公式 状态栏高+12dp，初始值与公式同值，insets 到达不跳。 */
+    const val TOP_GAP_DP = 12
+    const val HEADER_H_DP = 76
     fun applyTopInset(view: View) {
         val ctx = view.context
-        view.setPadding(dp(ctx, 16), dp(ctx, 44), dp(ctx, 16), dp(ctx, 8))
+        view.setPadding(dp(ctx, 16), dp(ctx, 24 + TOP_GAP_DP), dp(ctx, 16), dp(ctx, 8))
         try {
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
                 val top = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
-                v.setPadding(dp(ctx, 16), maxOf(top, dp(ctx, 24)) + dp(ctx, 20),
+                v.setPadding(dp(ctx, 16), maxOf(top, dp(ctx, 24)) + dp(ctx, TOP_GAP_DP),
                     dp(ctx, 16), dp(ctx, 8))
                 insets
             }
             androidx.core.view.ViewCompat.requestApplyInsets(view)
         } catch (e: Throwable) { log("applyTopInset", e) }
     }
+
+    /** 2.2.4 四页统一顶栏：固定高 76dp、标题 28sp、副标题占位行固定，
+     *  有无副标题/右侧按钮都不改变标题位置与下方内容起点，切页不跳。 */
+    fun pageHeader(ctx: Context, titleText: String, subtitle: String = "",
+                   trailing: View? = null): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, HEADER_H_DP))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, dp(ctx, HEADER_H_DP), 1f)
+                addView(TextView(ctx).apply {
+                    text = titleText; textSize = 28f
+                    typeface = Typeface.DEFAULT_BOLD; setTextColor(TEXT)
+                    includeFontPadding = false; maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 36))
+                })
+                addView(TextView(ctx).apply {
+                    text = subtitle; textSize = 13f; setTextColor(MUTED)
+                    includeFontPadding = false; maxLines = 1
+                    setPadding(0, dp(ctx, 4), 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 22))
+                })
+            })
+            if (trailing != null) addView(trailing)
+        }
 
     fun rounded(color: Int, radiusDp: Int, ctx: Context) = GradientDrawable().apply {
         setColor(color)
@@ -1046,14 +1080,8 @@ class IflyHomeActivity : ThemedActivity() {
             orientation = LinearLayout.VERTICAL
             IflyUi.applyTopInset(this)
         }
-        // 2.1.40 老板定版：删仪表盘副标题文字，只留 Energy
-        content.addView(TextView(this).apply {
-            text = "Energy"
-            textSize = 30f
-            setTextColor(IflyUi.TEXT)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, IflyUi.dp(this@IflyHomeActivity, 14))
-        })
+        // 2.2.4 统一顶栏固定值（副标题占位保留，切页不跳）
+        content.addView(IflyUi.pageHeader(this, "Energy"))
 
         // 模式切换：链式 / 单节点（电源按当前模式启动）
         val segRow = LinearLayout(this).apply {
@@ -1191,14 +1219,22 @@ class IflyHomeActivity : ThemedActivity() {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 48))
                 .apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 10) }
-            setOnClickListener { IflyChain.pick(this@IflyHomeActivity, "选前置节点", IflyChain.fronts(), "chain_front") { refresh() } }
+            setOnClickListener { IflyChain.pick(this@IflyHomeActivity, "选前置节点", IflyChain.fronts(), "chain_front") { id ->
+                    IflyChain.all().firstOrNull { it.id == id }?.let {
+                        Toast.makeText(this@IflyHomeActivity,
+                            IflyChain.selectNodeHot(this@IflyHomeActivity, it), Toast.LENGTH_SHORT).show()
+                    }; refresh() } }
         }
         statusCard.addView(frontPill)
         landingPill = IflyUi.pillButton(this, "落地: " + IflyChain.nameOf(IflyChain.landingId(this))).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyHomeActivity, 48))
                 .apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 8) }
-            setOnClickListener { IflyChain.pick(this@IflyHomeActivity, "选 SSTP 落地", IflyChain.landings(), "chain_landing") { refresh() } }
+            setOnClickListener { IflyChain.pick(this@IflyHomeActivity, "选 SSTP 落地", IflyChain.landings(), "chain_landing") { id ->
+                    IflyChain.all().firstOrNull { it.id == id }?.let {
+                        Toast.makeText(this@IflyHomeActivity,
+                            IflyChain.selectNodeHot(this@IflyHomeActivity, it), Toast.LENGTH_SHORT).show()
+                    }; refresh() } }
         }
         statusCard.addView(landingPill)
         singlePill = IflyUi.pillButton(this, "节点: 未选择").apply {
@@ -1207,7 +1243,10 @@ class IflyHomeActivity : ThemedActivity() {
                 .apply { topMargin = IflyUi.dp(this@IflyHomeActivity, 10) }
             setOnClickListener {
                 IflyChain.pick(this@IflyHomeActivity, "选单节点", IflyChain.fronts(), "single_node") { e ->
-                    try { io.nekohasekai.sagernet.database.DataStore.selectedProxy = e } catch (_: Throwable) {}
+                    IflyChain.all().firstOrNull { it.id == e }?.let {
+                        Toast.makeText(this@IflyHomeActivity,
+                            IflyChain.selectNodeHot(this@IflyHomeActivity, it), Toast.LENGTH_SHORT).show()
+                    }
                     refresh()
                 }
             }
@@ -1766,16 +1805,8 @@ class IflyConfigActivity : ThemedActivity() {
             IflyUi.applyTopInset(this)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(TextView(this).apply {
-            text = "配置"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(IflyUi.TEXT)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        // 2.1.29 加号放右上角（老板定版）：标题行右侧渐变圆钮，点开仍是添加菜单
-        head.addView(ImageView(this).apply {
+        // 2.2.4 统一顶栏固定值；加号仍右上角（2.1.29 老板定版）
+        val head = IflyUi.pageHeader(this, "配置", trailing = ImageView(this).apply {
             setImageResource(R.drawable.ic_ifly_plus)
             setColorFilter(Color.WHITE)
             background = IflyUi.gradient(999, this@IflyConfigActivity)
@@ -2054,11 +2085,9 @@ class IflyConfigActivity : ThemedActivity() {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, IflyUi.dp(this@IflyConfigActivity, 12), 0, IflyUi.dp(this@IflyConfigActivity, 12))
                     setOnClickListener {
-                        try { io.nekohasekai.sagernet.database.DataStore.selectedProxy = e.id } catch (_: Throwable) {}
-                        val st = io.nekohasekai.sagernet.database.DataStore.serviceState
-                        Toast.makeText(this@IflyConfigActivity,
-                            if (st.started || st.connected) "已选中 ${e.displayName()}，断开重连后生效"
-                            else "已选中 ${e.displayName()}", Toast.LENGTH_SHORT).show()
+                        // 2.2.4 随点随用：已连接点节点立即热切换出口，不用断开重连
+                        val msg = IflyChain.selectNodeHot(this@IflyConfigActivity, e)
+                        Toast.makeText(this@IflyConfigActivity, msg, Toast.LENGTH_SHORT).show()
                         renderNodes()
                     }
                     setOnLongClickListener { showNodeMenu(e); true }
@@ -2657,11 +2686,7 @@ class IflyToolsActivity : ThemedActivity() {
             orientation = LinearLayout.VERTICAL
             IflyUi.applyTopInset(this)
         }
-        content.addView(TextView(this).apply {
-            text = "工具"; textSize = 28f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(IflyUi.TEXT)
-            setPadding(0, 0, 0, IflyUi.dp(this@IflyToolsActivity, 16))
-        })
+        content.addView(IflyUi.pageHeader(this, "工具"))
         // 原侧边栏全部融合到工具页
         val entries = listOf(
             Triple("分组", "订阅分组管理", "group"),
@@ -2827,11 +2852,9 @@ class IflyGroupActivity : ThemedActivity() {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, IflyUi.dp(this@IflyGroupActivity, 12), 0, IflyUi.dp(this@IflyGroupActivity, 12))
                     setOnClickListener {
-                        try {
-                            io.nekohasekai.sagernet.database.GroupRepo.setCurrent(gid)
-                            io.nekohasekai.sagernet.database.DataStore.selectedProxy = e.id
-                        } catch (_: Throwable) {}
-                        Toast.makeText(this@IflyGroupActivity, "已选中 ${e.displayName()}", Toast.LENGTH_SHORT).show()
+                        try { io.nekohasekai.sagernet.database.GroupRepo.setCurrent(gid) } catch (_: Throwable) {}
+                        Toast.makeText(this@IflyGroupActivity,
+                            IflyChain.selectNodeHot(this@IflyGroupActivity, e), Toast.LENGTH_SHORT).show()
                         renderList()
                     }
                 }
@@ -3597,6 +3620,11 @@ class IflyParticleGlobeView(ctx: Context) : View(ctx) {
  * Energy 单节点时只画手机→节点。未连接慢呼吸，连接后加速。
  */
 class IflyGlobePageView(ctx: Context) : View(ctx) {
+    // 2.2.4 两组动态效果开关（老板定版预览）：粒子流动 / 自转+呼吸光晕
+    var particleFlow = true
+        set(v) { field = v; invalidate() }
+    var spinGlow = true
+        set(v) { field = v; invalidate() }
     private var active = false
     private var chainMode = true
     private var firstLabel = "前置"
@@ -3611,7 +3639,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
     private val ticker = object : Runnable {
         override fun run() {
             if (!running) return
-            phase += if (active) 0.020f else 0.007f
+            if (particleFlow || spinGlow) phase += if (active) 0.020f else 0.007f
             invalidate()
             postDelayed(this, 50)
         }
@@ -3708,6 +3736,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             moveTo(x0, y0); quadTo(cx, cy, x1, y1)
         }
         canvas.drawPath(arc, paint)
+        if (!particleFlow) { paint.alpha = 255; return }
         paint.style = Paint.Style.FILL
         val count = if (active) 13 else 7
         for (k in 0 until count) {
@@ -3727,7 +3756,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
 
     private fun drawPoint(canvas: Canvas, x: Float, y: Float, color: String) {
         val density = resources.displayMetrics.density
-        val pulse = 0.5f + 0.5f * kotlin.math.sin(phase * 4f).toFloat()
+        val pulse = if (spinGlow) 0.5f + 0.5f * kotlin.math.sin(phase * 4f).toFloat() else 0.35f
         paint.style = Paint.Style.FILL
         paint.color = Color.parseColor(color)
         paint.alpha = if (active) (72 + 78 * pulse).toInt() else 52
@@ -3786,7 +3815,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         }
         for (i in 0 until 6) {
             val halfW = r * kotlin.math.abs(
-                kotlin.math.cos(phase * 0.16 + i * Math.PI / 6.0).toFloat()
+                kotlin.math.cos((if (spinGlow) phase * 0.16 else 0.0) + i * Math.PI / 6.0).toFloat()
             ).coerceAtLeast(0.04f)
             paint.alpha = 50
             canvas.drawOval(cx - halfW, cy - r, cx + halfW, cy + r, paint)
@@ -3797,8 +3826,8 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
 
         // 青色粒子大陆，整体轻微横移配合自转
         paint.style = Paint.Style.FILL
-        val shift = kotlin.math.sin(phase * 0.16).toFloat() * 0.025f
-        val step = 0.058f
+        val shift = if (spinGlow) kotlin.math.sin(phase * 0.16).toFloat() * 0.025f else 0f
+        val step = 0.058f // globe-page
         var gx = -0.94f
         var idx = 0
         while (gx <= 0.94f) {
@@ -3806,7 +3835,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             while (gy <= 0.94f) {
                 val x = gx + shift
                 if (x * x + gy * gy <= 0.94f && isLand(gx, gy)) {
-                    val tw = 0.55f + 0.45f * kotlin.math.sin(phase * 3f + idx * 1.37f).toFloat()
+                    val tw = if (spinGlow) 0.55f + 0.45f * kotlin.math.sin(phase * 3f + idx * 1.37f).toFloat() else 0.7f
                     paint.color = Color.parseColor("#67E8F9")
                     paint.alpha = ((if (active) 145 else 102) + 92 * tw).toInt().coerceIn(0, 255)
                     canvas.drawCircle(cx + x * r, cy + gy * r, 1.55f * density, paint)
