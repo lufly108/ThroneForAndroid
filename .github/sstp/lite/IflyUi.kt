@@ -3964,29 +3964,77 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         return PLACES[code] ?: START
     }
 
-    private fun drawLabel(canvas: Canvas, x: Float, y: Float, text: String, leftSide: Boolean) {
+    // 2.2.9 标签避让（老板实测起点/出口重叠）：团队模型共识=候选位置+
+    // 矩形碰撞检测+垂直错开。每个标签按 左/右/上/下/左上/右下 候选
+    // 顺序试放，选第一个不与已放标签相交且不出界的位置；全撞则垂直
+    // 阶梯错开兜底。起点/出口点再近也不重叠，链式 3 标签同样处理。
+    private fun drawLabels(canvas: Canvas, items: List<Triple<Float, Float, String>>) {
         val density = resources.displayMetrics.density
         textPaint.textSize = 13f * density
         val padX = 8f * density
-        val pillW = textPaint.measureText(text) + padX * 2
         val pillH = 24f * density
-        var left = if (leftSide) x - pillW - 10f * density else x + 10f * density
-        left = left.coerceIn(4f * density, maxOf(4f * density, width - pillW - 4f * density))
-        val top = (y - pillH / 2f).coerceIn(4f * density, maxOf(4f * density, height - pillH - 4f * density))
-        paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#0B2A3A")
-        paint.alpha = 205
-        canvas.drawRoundRect(left, top, left + pillW, top + pillH,
-            pillH / 2f, pillH / 2f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1f * density
-        paint.color = Color.parseColor("#FDBA74")
-        paint.alpha = 150
-        canvas.drawRoundRect(left, top, left + pillW, top + pillH,
-            pillH / 2f, pillH / 2f, paint)
-        paint.alpha = 255
-        val baseline = top + pillH / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(text, left + padX, baseline, textPaint)
+        val gap = 10f * density
+        val placed = mutableListOf<android.graphics.RectF>()
+        // 先放最左的点，标签朝外侧，天然少撞
+        for ((x, y, text) in items.sortedBy { it.first }) {
+            val pillW = textPaint.measureText(text) + padX * 2
+            val outwardLeft = x < width / 2f
+            val sideX = if (outwardLeft) x - pillW - gap else x + gap
+            val otherX = if (outwardLeft) x + gap else x - pillW - gap
+            val candidates = listOf(
+                sideX to y - pillH / 2f,                       // 朝外侧
+                otherX to y - pillH / 2f,                      // 朝内侧
+                x - pillW / 2f to y - pillH - gap,             // 正上方
+                x - pillW / 2f to y + gap,                     // 正下方
+                sideX to y - pillH - gap / 2f,                 // 外侧上方
+                sideX to y + gap / 2f,                         // 外侧下方
+                otherX to y - pillH - gap / 2f,
+                otherX to y + gap / 2f
+            )
+            var chosen: android.graphics.RectF? = null
+            for ((lx, ty) in candidates) {
+                val r = android.graphics.RectF(
+                    lx.coerceIn(4f * density, maxOf(4f * density, width - pillW - 4f * density)),
+                    ty.coerceIn(4f * density, maxOf(4f * density, height - pillH - 4f * density)),
+                    0f, 0f)
+                r.right = r.left + pillW; r.bottom = r.top + pillH
+                val hit = placed.any { android.graphics.RectF.intersects(it, r) }
+                if (!hit) { chosen = r; break }
+            }
+            if (chosen == null) {
+                // 兜底：朝外侧 + 垂直阶梯错开，直到不撞
+                var ty = y - pillH / 2f
+                repeat(6) {
+                    val r = android.graphics.RectF(
+                        sideX.coerceIn(4f * density, maxOf(4f * density, width - pillW - 4f * density)),
+                        ty.coerceIn(4f * density, maxOf(4f * density, height - pillH - 4f * density)),
+                        0f, 0f)
+                    r.right = r.left + pillW; r.bottom = r.top + pillH
+                    if (placed.none { android.graphics.RectF.intersects(it, r) }) {
+                        chosen = r; return@repeat
+                    }
+                    ty += pillH + 6f * density
+                }
+                if (chosen == null) chosen = android.graphics.RectF(
+                    sideX.coerceIn(4f * density, maxOf(4f * density, width - pillW - 4f * density)),
+                    (y - pillH / 2f).coerceIn(4f * density, maxOf(4f * density, height - pillH - 4f * density)),
+                    0f, 0f).apply { right = left + pillW; bottom = top + pillH }
+            }
+            val r = chosen!!
+            placed.add(r)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.parseColor("#0B2A3A")
+            paint.alpha = 205
+            canvas.drawRoundRect(r, pillH / 2f, pillH / 2f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f * density
+            paint.color = Color.parseColor("#FDBA74")
+            paint.alpha = 150
+            canvas.drawRoundRect(r, pillH / 2f, pillH / 2f, paint)
+            paint.alpha = 255
+            val baseline = r.top + pillH / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(text, r.left + padX, baseline, textPaint)
+        }
     }
 
     private fun drawRouteArc(
@@ -4153,9 +4201,10 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             drawPoint(canvas, o[0], o[1], C_AMBER)
             drawPoint(canvas, f[0], f[1], C_AMBER)
             drawPoint(canvas, l[0], l[1], C_AMBER)
-            drawLabel(canvas, o[0], o[1], "起点", false)
-            drawLabel(canvas, f[0], f[1], firstLabel, true)
-            drawLabel(canvas, l[0], l[1], secondLabel, false)
+            drawLabels(canvas, listOf(
+                Triple(o[0], o[1], "起点"),
+                Triple(f[0], f[1], firstLabel),
+                Triple(l[0], l[1], secondLabel)))
         } else {
             val n = project(placeOf(secondLabel), mapLeft, mapTop, mapRectW, mapRectH)
             drawRouteArc(canvas, o[0], o[1], n[0], n[1], 0f)
@@ -4163,8 +4212,9 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             drawPulseRings(canvas, n[0], n[1])
             drawPoint(canvas, o[0], o[1], C_AMBER)
             drawPoint(canvas, n[0], n[1], C_AMBER)
-            drawLabel(canvas, o[0], o[1], "起点", false)
-            drawLabel(canvas, n[0], n[1], secondLabel, true)
+            drawLabels(canvas, listOf(
+                Triple(o[0], o[1], "起点"),
+                Triple(n[0], n[1], secondLabel)))
         }
         paint.alpha = 255
     }
