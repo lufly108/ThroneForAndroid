@@ -588,6 +588,9 @@ object IflyUi {
     private var navSlideUntil = 0L
     private var navProgress = 0f
     private var navDuration = PAGE_MS
+    // 2.2.8 滑动换页：窗口零动画（底栏钉死），目标页内容从入场侧滑入
+    private var navEnterDir = 0
+    private var navEnterProgress = 0f
     // consumeNav 的 post 待执行标记：防 onResume 的 replayNav 抢先把胶囊归位造成一帧跳位
     private var navPendingBar: java.lang.ref.WeakReference<NavBar>? = null
 
@@ -617,9 +620,10 @@ object IflyUi {
             }
             bar.icons[i].setColorFilter(color)
             bar.labels[i].setTextColor(color)
-            bar.labels[i].typeface =
-                if ((i == to && (from == to || f >= 0.5f)) || (i == from && from != to && f < 0.5f))
-                    Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            val wantBold = (i == to && (from == to || f >= 0.5f)) ||
+                (i == from && from != to && f < 0.5f)
+            val want = if (wantBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            if (bar.labels[i].typeface != want) bar.labels[i].typeface = want
         }
     }
 
@@ -706,11 +710,22 @@ object IflyUi {
 
     /** 页面恢复时（CLEAR_TOP 复用旧页）补播胶囊滑动；无待播则归位选中。 */
     fun replayNav(activity: Activity) {
-        // CLEAR_TOP 复用旧页：清掉上次滑动残留的内容偏移，防跳位
+        // CLEAR_TOP 复用旧页：清掉上次滑动残留的内容偏移，防跳位；
+        // 滑动换页入场：只让内容区从入场侧滑入，底栏全程钉死不动。
         try {
             val root = (activity.findViewById<ViewGroup>(android.R.id.content))
                 ?.getChildAt(0) as? ViewGroup
-            root?.getChildAt(0)?.let { it.animate().cancel(); it.translationX = 0f }
+            root?.getChildAt(0)?.let { c ->
+                c.animate().cancel()
+                if (navEnterDir != 0) {
+                    val w = activity.resources.displayMetrics.widthPixels.toFloat()
+                    c.translationX = navEnterDir * w * (1f - navEnterProgress) * 0.55f
+                    c.animate().translationX(0f)
+                        .setDuration(maxOf(120L, navDuration))
+                        .setInterpolator(navInterpolator()).start()
+                    navEnterDir = 0; navEnterProgress = 0f
+                } else c.translationX = 0f
+            }
         } catch (e: Throwable) { log("replayNavReset", e) }
         val bar = navBars[activity] ?: return
         if (navFrom in 0..3 && navFrom != bar.selected) riseContent(activity)
@@ -892,16 +907,18 @@ object IflyUi {
         // makeCustomAnimation(0,0) 零动画参数，目标页入场/出发页退场都无动画，
         // 两页全程不透明（不闪屏），底栏同位置不动，只胶囊滑动+内容微上浮。
         if (progress > 0f) {
-            // 滑动换页：窗口动画从松手进度分档续滑，页面不先弹回再滑出；
-            // 底栏胶囊同进度同时长（consumeNav），内容与底栏同步不跳。
-            val (enter, exit) = slideAnims(to > from, tierFor(progress))
-            navSlideUntil = System.currentTimeMillis() + navDuration + 120
-            val opts = android.app.ActivityOptions.makeCustomAnimation(activity, enter, exit)
+            // 2.2.8 老板实测：窗口整页滑动动画把底栏一起带走（底栏未固定）。
+            // 改窗口零动画：出发页内容已跟手滑出，目标页只内容区滑入，
+            // 两页底栏同位置钉死、只胶囊滑动。
+            navEnterDir = if (to > from) 1 else -1
+            navEnterProgress = progress
+            val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
             activity.startActivity(Intent(activity, cls).apply {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }, opts.toBundle())
             @Suppress("DEPRECATION")
-            activity.overridePendingTransition(enter, exit)
+            activity.overridePendingTransition(0, 0)
+            noWindowTransition(activity)
         } else {
             val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
             activity.startActivity(Intent(activity, cls).apply {
@@ -927,6 +944,7 @@ object IflyUi {
         private var engageDx = 0f
         private var dragTarget = -1
         private var tracker: android.view.VelocityTracker? = null
+        private var switching = false
 
         private fun root(): View? =
             (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
@@ -934,17 +952,19 @@ object IflyUi {
         /** 只移内容区（根布局第一个子 View），底栏固定不动只胶囊同步。 */
         private fun content(): View? = (root() as? ViewGroup)?.getChildAt(0)
 
+        // 2.2.8 性能：旧版 ACTION_DOWN 全树递归+逐个 getLocationOnScreen，
+        // 配置页节点多时按下就卡。改沿命中路径单链下钻，只查手指下那条链。
         private fun inHorizontalScroller(view: View, x: Int, y: Int): Boolean {
             if (view is android.widget.HorizontalScrollView ||
-                view is android.widget.Switch || view is android.widget.SeekBar) {
-                val loc = IntArray(2); view.getLocationOnScreen(loc)
-                if (x in loc[0] until loc[0] + view.width &&
-                    y in loc[1] until loc[1] + view.height) return true
-            }
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) {
-                    if (inHorizontalScroller(view.getChildAt(i), x, y)) return true
-                }
+                view is android.widget.Switch || view is android.widget.SeekBar) return true
+            if (view !is ViewGroup) return false
+            for (i in view.childCount - 1 downTo 0) {
+                val c = view.getChildAt(i)
+                if (c.visibility != View.VISIBLE) continue
+                val loc = IntArray(2); c.getLocationOnScreen(loc)
+                if (x in loc[0] until loc[0] + c.width &&
+                    y in loc[1] until loc[1] + c.height)
+                    return inHorizontalScroller(c, x, y)
             }
             return false
         }
@@ -959,6 +979,7 @@ object IflyUi {
         }
 
         fun onTouch(ev: MotionEvent): Boolean {
+            if (switching) return true // 滑出动画中不接新触摸，防取消动画误触发切页
             // 2.2.7 老板中途加项：恢复左右滑切四页。外部模型交叉审查后定版：
             // 只移内容区、底栏固定、横向明显占优才接管并取消子控件按下态。
             when (ev.actionMasked) {
@@ -990,6 +1011,8 @@ object IflyUi {
                         } else return false
                     }
                     val r = content() ?: return true
+                    if (r.layerType != View.LAYER_TYPE_HARDWARE)
+                        r.setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     r.animate().cancel()
                     val raw = dx - engageDx
                     val shift = shiftFor(raw, r.width)
@@ -1004,7 +1027,9 @@ object IflyUi {
                     if (engaged) {
                         engaged = false
                         val r = content()
-                        r?.animate()?.translationX(0f)?.setDuration(180)?.start()
+                        r?.animate()?.translationX(0f)?.setDuration(180)
+                            ?.withEndAction { r.setLayerType(View.LAYER_TYPE_NONE, null) }
+                            ?.start()
                         springNav(activity, index, dragTarget, 180)
                         dragTarget = -1
                     }
@@ -1036,18 +1061,27 @@ object IflyUi {
                         else -> -1
                     }
                     if (target in 0..3) {
-                        // 清零 root 与 startActivity 同帧：窗口动画分档起点≈松手位置，
-                        // 页面不先弹回原位再滑出（旧版生硬跳变根因）
-                        r?.animate()?.cancel()
-                        r?.translationX = 0f
-                        // fling 方向与位移方向相反时不带进度，避免动画起点跳到反侧
+                        // 2.2.8：出发页内容先快速滑出（底栏不动），再零动画切页，
+                        // 目标页内容滑入续上，不整窗滑动、不带底栏。
                         val effProgress = if ((target > index && shift < 0) ||
                             (target < index && shift > 0)) progress else 0f
-                        goPage(activity, index, target, effProgress)
+                        val outX = if (target > index) -width.toFloat() else width.toFloat()
+                        val dur = (150 - effProgress * 60).toLong().coerceIn(90L, 150L)
+                        if (r == null) goPage(activity, index, target, effProgress)
+                        else { switching = true; r.animate().translationX(outX).setDuration(dur)
+                            .setInterpolator(navInterpolator())
+                            .withEndAction {
+                                r.setLayerType(View.LAYER_TYPE_NONE, null)
+                                if (!activity.isFinishing)
+                                    goPage(activity, index, target, effProgress)
+                                switching = false
+                            }.start() }
                     } else {
                         val duration = (160 + progress * 200).toLong().coerceIn(160L, 280L)
                         r?.animate()?.translationX(0f)?.setDuration(duration)
-                            ?.setInterpolator(navInterpolator())?.start()
+                            ?.setInterpolator(navInterpolator())
+                            ?.withEndAction { r.setLayerType(View.LAYER_TYPE_NONE, null) }
+                            ?.start()
                         springNav(activity, index, dragTarget, duration)
                     }
                     dragTarget = -1
@@ -3788,12 +3822,19 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         color = Color.WHITE
         typeface = Typeface.DEFAULT_BOLD
     }
+    private var lastTick = 0L
     private val ticker = object : Runnable {
         override fun run() {
             if (!running) return
-            if (particleFlow || spinGlow || pulseSpread) phase += if (active) 0.020f else 0.007f
+            // 2.2.8 老板实测没动态：旧版 50ms 一帧+相位增量太小，看着像静止。
+            // 改按真实时间推进相位、33ms 一帧，动态明显且不因掉帧变慢。
+            val now = android.os.SystemClock.uptimeMillis()
+            val dt = if (lastTick == 0L) 33L else (now - lastTick).coerceIn(1L, 100L)
+            lastTick = now
+            if (particleFlow || spinGlow || pulseSpread)
+                phase += dt / 1000f * if (active) 0.55f else 0.22f
             invalidate()
-            postDelayed(this, 50)
+            postDelayed(this, 33)
         }
     }
 
@@ -3822,7 +3863,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (!running) { running = true; post(ticker) }
+        if (!running) { running = true; lastTick = 0L; post(ticker) }
     }
 
     override fun onDetachedFromWindow() {
@@ -3831,7 +3872,24 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         super.onDetachedFromWindow()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // 页面被遮挡时停 ticker，省电也防滑动时后台页抢帧
+        if (visibility == View.VISIBLE) {
+            if (!running && isAttachedToWindow) { running = true; lastTick = 0L; post(ticker) }
+        } else { running = false; removeCallbacks(ticker) }
+    }
+
+    // 点阵坐标缓存：旧版每帧遍历 88x44 并逐点 parseColor，又卡又费电
+    private var dotCacheKey = 0
+    private var dotCache = FloatArray(0)
+
     companion object {
+        private val C_SEA = Color.parseColor("#0E2C40")
+        private val C_CYAN = Color.parseColor("#67E8F9")
+        private val C_ORANGE = Color.parseColor("#FB923C")
+        private val C_ORANGE_L = Color.parseColor("#FDBA74")
+        private val C_AMBER = Color.parseColor("#F59E0B")
         private const val COLS = 88
         private const val ROWS = 44
         private const val LON_START = -30f
@@ -3887,7 +3945,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         if (!pulseSpread) return
         val density = resources.displayMetrics.density
         paint.style = Paint.Style.STROKE
-        paint.color = Color.parseColor("#FB923C")
+        paint.color = C_ORANGE
         for (k in 0 until 3) {
             val t = (phase * 0.55f + k / 3f) % 1f
             paint.strokeWidth = (2.2f - 1.2f * t) * density
@@ -3939,8 +3997,8 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         val cy = minOf(y0, y1) - dist * 0.28f - 8f * density
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f * density
-        paint.color = Color.parseColor("#FB923C")
-        paint.alpha = if (active) 125 else 62
+        paint.color = C_ORANGE
+        paint.alpha = if (active) 150 else 80
         val arc = android.graphics.Path().apply {
             moveTo(x0, y0); quadTo(cx, cy, x1, y1)
         }
@@ -3949,12 +4007,12 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         paint.style = Paint.Style.FILL
         val count = if (active) 13 else 7
         for (k in 0 until count) {
-            val t = (phase * (if (active) 0.42f else 0.16f) + offset + k.toFloat() / count) % 1f
+            val t = (phase * (if (active) 0.85f else 0.35f) + offset + k.toFloat() / count) % 1f
             val u = 1f - t
             val px = u * u * x0 + 2 * u * t * cx + t * t * x1
             val py = u * u * y0 + 2 * u * t * cy + t * t * y1
             val glow = kotlin.math.sin(t * Math.PI).toFloat()
-            paint.color = Color.parseColor("#FDBA74")
+            paint.color = C_ORANGE_L
             paint.alpha = ((if (active) 105 else 58) + 135 * glow).toInt().coerceIn(0, 255)
             canvas.drawCircle(px, py, (2.0f + 2.0f * t) * density, paint)
             paint.alpha = (44 * glow).toInt()
@@ -3963,11 +4021,11 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         paint.alpha = 255
     }
 
-    private fun drawPoint(canvas: Canvas, x: Float, y: Float, color: String) {
+    private fun drawPoint(canvas: Canvas, x: Float, y: Float, color: Int) {
         val density = resources.displayMetrics.density
         val pulse = if (spinGlow) 0.5f + 0.5f * kotlin.math.sin(phase * 4f).toFloat() else 0.35f
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor(color)
+        paint.color = color
         paint.alpha = if (active) (72 + 78 * pulse).toInt() else 52
         canvas.drawCircle(x, y, (10f + 5f * pulse) * density, paint)
         paint.alpha = 255
@@ -3988,7 +4046,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         val cy = mapH / 2f
         val radius = minOf(mapW, mapH) * 0.485f
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#0E2C40")
+        paint.color = C_SEA
         paint.alpha = 255
         canvas.drawCircle(cx, cy, radius, paint)
         val save = canvas.save()
@@ -3998,9 +4056,9 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         canvas.clipPath(clip)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f * density
-        paint.color = Color.parseColor("#67E8F9")
-        paint.alpha = 42
-        val spin = if (spinGlow) (phase * 0.08f) % 1f else 0f
+        paint.color = C_CYAN
+        paint.alpha = 58
+        val spin = if (spinGlow) (phase * 0.16f) % 1f else 0f
         for (i in -3..3) {
             val rx = radius * kotlin.math.abs(kotlin.math.cos((i / 4f + spin) * Math.PI)).toFloat()
                 .coerceAtLeast(radius * 0.08f)
@@ -4011,8 +4069,35 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             val yy = cy + radius * kotlin.math.sin(i * Math.PI / 6.0).toFloat()
             canvas.drawOval(cx - ry, yy - radius * 0.16f, cx + ry, yy + radius * 0.16f, paint)
         }
-        paint.alpha = 110
+        paint.alpha = 130
         canvas.drawCircle(cx, cy, radius, paint)
+        // 2.2.8 外圈动态：旋转虚线轨道环 + 绕行光点（老板说外圈没动态）
+        if (spinGlow) {
+            paint.color = C_CYAN
+            paint.strokeWidth = 1.6f * density
+            val ringR = radius * 0.965f
+            val seg = 28
+            for (i in 0 until seg) {
+                if (i % 2 == 0) continue
+                val a0 = (i.toFloat() / seg + phase * 0.05f) * 2.0 * Math.PI
+                val a1 = ((i + 0.72f) / seg + phase * 0.05f) * 2.0 * Math.PI
+                paint.alpha = 70 + (60 * kotlin.math.sin(a0 * 2).toFloat()).toInt().coerceAtLeast(0)
+                canvas.drawLine(
+                    cx + ringR * kotlin.math.cos(a0).toFloat(),
+                    cy + ringR * kotlin.math.sin(a0).toFloat(),
+                    cx + ringR * kotlin.math.cos(a1).toFloat(),
+                    cy + ringR * kotlin.math.sin(a1).toFloat(), paint)
+            }
+            val oa = phase * 0.9f * 2.0 * Math.PI
+            paint.style = Paint.Style.FILL
+            paint.color = C_ORANGE_L; paint.alpha = 235
+            canvas.drawCircle(cx + ringR * kotlin.math.cos(oa).toFloat(),
+                cy + ringR * kotlin.math.sin(oa).toFloat(), 3.2f * density, paint)
+            paint.alpha = 70
+            canvas.drawCircle(cx + ringR * kotlin.math.cos(oa).toFloat(),
+                cy + ringR * kotlin.math.sin(oa).toFloat(), 7f * density, paint)
+            paint.style = Paint.Style.STROKE
+        }
 
         // 原型点阵等比例镶嵌：地图宽约地球直径 98%，高按原型 1.95:1
         val mapRectW = radius * 2f * 0.98f
@@ -4022,20 +4107,33 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         paint.style = Paint.Style.FILL
         val cellW = mapRectW / COLS
         val cellH = mapRectH / ROWS
-        val dotR = minOf(cellW, cellH) * 0.36f
-        var idx = 0
-        for (row in 0 until ROWS) {
-            for (col in 0 until COLS) {
+        val dotR = minOf(cellW, cellH) * 0.38f
+        val key = width * 100003 + height
+        if (key != dotCacheKey) {
+            dotCacheKey = key
+            val pts = ArrayList<Float>(2200)
+            for (row in 0 until ROWS) for (col in 0 until COLS) {
                 if (!isLand(col, row)) continue
-                val tw = if (spinGlow) 0.55f + 0.45f *
-                    kotlin.math.sin(phase * 3f + idx * 1.37f).toFloat() else 0.7f
-                paint.color = Color.parseColor("#67E8F9")
-                paint.alpha = ((if (active) 150 else 108) + 88 * tw).toInt().coerceIn(0, 255)
-                canvas.drawCircle(
-                    mapLeft + (col + 0.5f) * cellW,
-                    mapTop + (row + 0.5f) * cellH, dotR, paint)
-                idx++
+                pts.add(mapLeft + (col + 0.5f) * cellW)
+                pts.add(mapTop + (row + 0.5f) * cellH)
+                pts.add(col.toFloat())
             }
+            dotCache = FloatArray(pts.size) { pts[it] }
+        }
+        // 2.2.8 点阵动态：一道亮波从左向右扫过大陆（老板说点阵没动态），
+        // 旧版逐点随机闪烁幅度太小且被 alpha 上限吃掉，看着静止。
+        paint.color = C_CYAN
+        var i = 0
+        while (i < dotCache.size) {
+            val colF = dotCache[i + 2]
+            val wave = if (spinGlow) {
+                val d = kotlin.math.abs(((colF / COLS - phase * 0.14f) % 1f + 1f) % 1f - 0.5f)
+                kotlin.math.exp(-d * d * 42f).toFloat()
+            } else 0.35f
+            paint.alpha = ((if (active) 118 else 92) + 137 * wave).toInt().coerceIn(0, 255)
+            canvas.drawCircle(dotCache[i], dotCache[i + 1],
+                dotR * (0.82f + 0.45f * wave), paint)
+            i += 3
         }
         paint.alpha = 255
         canvas.restoreToCount(save)
@@ -4048,9 +4146,9 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             drawRouteArc(canvas, f[0], f[1], l[0], l[1], 0.5f)
             drawPulseRings(canvas, o[0], o[1])
             drawPulseRings(canvas, l[0], l[1])
-            drawPoint(canvas, o[0], o[1], "#F59E0B")
-            drawPoint(canvas, f[0], f[1], "#F59E0B")
-            drawPoint(canvas, l[0], l[1], "#F59E0B")
+            drawPoint(canvas, o[0], o[1], C_AMBER)
+            drawPoint(canvas, f[0], f[1], C_AMBER)
+            drawPoint(canvas, l[0], l[1], C_AMBER)
             drawLabel(canvas, o[0], o[1], "起点", false)
             drawLabel(canvas, f[0], f[1], firstLabel, true)
             drawLabel(canvas, l[0], l[1], secondLabel, false)
@@ -4059,8 +4157,8 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             drawRouteArc(canvas, o[0], o[1], n[0], n[1], 0f)
             drawPulseRings(canvas, o[0], o[1])
             drawPulseRings(canvas, n[0], n[1])
-            drawPoint(canvas, o[0], o[1], "#F59E0B")
-            drawPoint(canvas, n[0], n[1], "#F59E0B")
+            drawPoint(canvas, o[0], o[1], C_AMBER)
+            drawPoint(canvas, n[0], n[1], C_AMBER)
             drawLabel(canvas, o[0], o[1], "起点", false)
             drawLabel(canvas, n[0], n[1], secondLabel, true)
         }

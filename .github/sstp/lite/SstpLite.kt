@@ -1085,11 +1085,41 @@ class SstpLiteActivity : ThemedActivity() {
 
     private fun regionCode(e: io.nekohasekai.sagernet.database.ProxyEntity?): String {
         if (e == null) return "--"
-        val raw = e.displayName() + " " + e.displayAddress()
-        val upper = raw.uppercase()
-        val code = Regex("\\b(HK|JP|KR|SG|TW|US|DE|GB|UK|NL|AU|CA|FR)\\b")
-            .find(upper)?.groupValues?.getOrNull(1)
-        if (code != null) return if (code == "UK") "GB" else code
+        // 2.2.8 老板实测出口国家未识别（节点名带 SG 仍显示 --）：
+        // 旧版只靠 \b 正则，名字带 emoji/全角/粘连符号时漏检。
+        // 改三路识别：国旗 emoji 区域指示符、字母 token 扫描、中文地名。
+        val raw = listOf(e.displayName(), e.name, e.displayAddress())
+            .joinToString(" ")
+        val codes = setOf("HK","JP","KR","SG","TW","US","DE","GB","NL","AU","CA","FR")
+        // 国旗 emoji：两个区域指示符字母拼国家码，如 🇸🇬 -> SG
+        var i = 0
+        while (i < raw.length - 1) {
+            val a = raw.codePointAt(i)
+            if (a in 0x1F1E6..0x1F1FF) {
+                val j = i + Character.charCount(a)
+                if (j < raw.length) {
+                    val b = raw.codePointAt(j)
+                    if (b in 0x1F1E6..0x1F1FF) {
+                        val code = "" + ('A' + (a - 0x1F1E6)) + ('A' + (b - 0x1F1E6))
+                        if (code in codes) return code
+                        if (code == "UK") return "GB"
+                    }
+                }
+            }
+            i += Character.charCount(a)
+        }
+        // 字母 token：按非字母切分（含全角转半角），整 token 命中才算，
+        // 避免地址里随机字母误判；UK 归 GB。
+        val half = buildString {
+            for (ch in raw) append(
+                if (ch.code in 0xFF21..0xFF3A) (ch.code - 0xFF21 + 'A'.code).toChar()
+                else if (ch.code in 0xFF41..0xFF5A) (ch.code - 0xFF41 + 'a'.code).toChar()
+                else ch)
+        }
+        for (tok in half.uppercase().split(Regex("[^A-Z]+"))) {
+            if (tok in codes) return tok
+            if (tok == "UK") return "GB"
+        }
         return when {
             "香港" in raw -> "HK"
             "日本" in raw || "东京" in raw || "大阪" in raw -> "JP"
@@ -1099,6 +1129,10 @@ class SstpLiteActivity : ThemedActivity() {
             "美国" in raw || "洛杉矶" in raw || "纽约" in raw -> "US"
             "德国" in raw || "法兰克福" in raw -> "DE"
             "英国" in raw || "伦敦" in raw -> "GB"
+            "荷兰" in raw || "阿姆斯特丹" in raw -> "NL"
+            "澳大利亚" in raw || "澳洲" in raw || "悉尼" in raw -> "AU"
+            "加拿大" in raw || "多伦多" in raw -> "CA"
+            "法国" in raw || "巴黎" in raw -> "FR"
             else -> "--"
         }
     }
