@@ -1195,12 +1195,12 @@ class SstpLiteActivity : ThemedActivity() {
             globeView.setRoute(
                 state.connected || state.started, true,
                 if (fc == "--") "前置" else "前置 $fc",
-                if (lc == "--") "落地" else "落地 $lc"
+                if (lc == "--") "出口" else "出口 $lc"
             )
         } else {
             globeView.setRoute(
                 state.connected || state.started, false, "",
-                if (ec == "--") "节点" else "节点 $ec"
+                if (ec == "--") "出口" else "出口 $ec"
             )
         }
     }
@@ -1362,7 +1362,7 @@ class SstpLiteActivity : ThemedActivity() {
             )
         }
         globeHead.addView(TextView(this).apply {
-            text = "动态地球"
+            text = "动态世界地图"
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(android.graphics.Color.WHITE)
@@ -1386,7 +1386,7 @@ class SstpLiteActivity : ThemedActivity() {
         globeHead.addView(statusChip)
         globeCard.addView(globeHead)
         globeView = IflyGlobePageView(this).apply {
-            contentDescription = "动态地球链路"
+            contentDescription = "动态世界地图链路"
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
@@ -1440,6 +1440,15 @@ class SstpLiteActivity : ThemedActivity() {
                     addView(IflyUi.muted(this@SstpLiteActivity, sub, 13f))
                 })
                 addView(android.widget.Switch(this@SstpLiteActivity).apply {
+                    // 2.2.6 开关开启态主题橙（旧版默认灰蓝，老板定版预览为橙）
+                    thumbTintList = android.content.res.ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked),
+                            intArrayOf(-android.R.attr.state_checked)),
+                        intArrayOf(android.graphics.Color.WHITE, IflyUi.CARD))
+                    trackTintList = android.content.res.ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked),
+                            intArrayOf(-android.R.attr.state_checked)),
+                        intArrayOf(IflyUi.BLUE, IflyUi.CHIP))
                     isChecked = dynPrefs.getBoolean(key, true)
                     apply(isChecked)
                     contentDescription = title
@@ -1452,13 +1461,11 @@ class SstpLiteActivity : ThemedActivity() {
         dynCard.addView(dynRow("粒子流动", "沿链路流动，流速随连接状态变化", "globe_particle") {
             globeView.particleFlow = it
         })
-        dynCard.addView(dynRow("地球自转 + 呼吸光晕", "地球缓缓自转，节点呼吸发光", "globe_spin") {
+        dynCard.addView(dynRow("地球自转 + 呼吸光晕", "地图缓缓流动，节点呼吸发光", "globe_spin") {
             globeView.spinGlow = it
         })
         paintDynCount()
-        dynCard.addView(IflyUi.muted(this, "关闭可省电，不影响连接").apply {
-            setPadding(0, IflyUi.dp(this@SstpLiteActivity, 2), 0, 0)
-        })
+        // 2.2.6 老板：删除「关闭可省电」那一行
         content.addView(dynCard)
 
         // 前置节点列表：自己的全部测速按钮/状态

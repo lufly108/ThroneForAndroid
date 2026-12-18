@@ -85,7 +85,10 @@ object IflyUi {
         try {
             load(root.context)
             (root.context as? Activity)?.let { applyStatusBar(it) }
-            root.background = pageBackground(root.context)
+            // 2.2.6 设置页断层根治：旧版 root 再铺一层渐变，与窗口渐变
+            //  bounds 不同、渐变位置错位，交界处一条横向断层。只留窗口
+            // 一层全屏渐变，root 与容器全透明，整页同一张底。
+            root.setBackgroundColor(Color.TRANSPARENT)
             fun entryName(v: View): String = try {
                 if (v.id != View.NO_ID) v.resources.getResourceEntryName(v.id) else ""
             } catch (_: Throwable) { "" }
@@ -127,14 +130,124 @@ object IflyUi {
                         try { v.backgroundTintList =
                             android.content.res.ColorStateList.valueOf(BLUE) } catch (_: Throwable) {}
                     }
+                    is com.google.android.material.chip.Chip -> {
+                        try {
+                            v.chipBackgroundColor = android.content.res.ColorStateList(
+                                arrayOf(intArrayOf(android.R.attr.state_checked),
+                                    intArrayOf(-android.R.attr.state_checked)),
+                                intArrayOf(BLUE, CHIP))
+                            v.setTextColor(TEXT)
+                        } catch (_: Throwable) {}
+                    }
                     is android.widget.CompoundButton -> {
                         v.setTextColor(TEXT)
-                        try { v.buttonTintList = android.content.res.ColorStateList(
+                        // 2.2.6 开关灰根治：Switch 的 thumb/track 不吃
+                        // buttonTintList，旧版只染 buttonTint 所以开关一直
+                        // 灰蓝。开关单独染 thumb/track，勾选框/单选染 button。
+                        val checked = android.content.res.ColorStateList(
                             arrayOf(intArrayOf(android.R.attr.state_checked),
                                 intArrayOf(-android.R.attr.state_checked)),
-                            intArrayOf(BLUE, MUTED)) } catch (_: Throwable) {}
+                            intArrayOf(BLUE, MUTED))
+                        try {
+                            when (v) {
+                                is com.google.android.material.materialswitch.MaterialSwitch -> {
+                                    v.thumbTintList = android.content.res.ColorStateList(
+                                        arrayOf(intArrayOf(android.R.attr.state_checked),
+                                            intArrayOf(-android.R.attr.state_checked)),
+                                        intArrayOf(Color.WHITE, CARD))
+                                    v.trackTintList = android.content.res.ColorStateList(
+                                        arrayOf(intArrayOf(android.R.attr.state_checked),
+                                            intArrayOf(-android.R.attr.state_checked)),
+                                        intArrayOf(BLUE, CHIP))
+                                }
+                                is androidx.appcompat.widget.SwitchCompat -> {
+                                    v.thumbTintList = android.content.res.ColorStateList(
+                                        arrayOf(intArrayOf(android.R.attr.state_checked),
+                                            intArrayOf(-android.R.attr.state_checked)),
+                                        intArrayOf(Color.WHITE, CARD))
+                                    v.trackTintList = android.content.res.ColorStateList(
+                                        arrayOf(intArrayOf(android.R.attr.state_checked),
+                                            intArrayOf(-android.R.attr.state_checked)),
+                                        intArrayOf(BLUE, CHIP))
+                                }
+                                else -> v.buttonTintList = checked
+                            }
+                        } catch (_: Throwable) {}
+                    }
+                    // 2.2.6 按钮蓝根治：旧版只改文字色，MaterialButton 的
+                    // backgroundTint 仍是原主题靛蓝。填充钮=主题强调色+白字，
+                    // 描边钮=卡片底+强调色描边/字，文字钮只染字。
+                    is com.google.android.material.button.MaterialButton -> {
+                        try {
+                            val tintAlpha = v.backgroundTintList?.defaultColor
+                                ?.let { Color.alpha(it) } ?: 0
+                            when {
+                                v.strokeWidth > 0 -> {
+                                    v.backgroundTintList =
+                                        android.content.res.ColorStateList.valueOf(CARD)
+                                    v.strokeColor =
+                                        android.content.res.ColorStateList.valueOf(CHIP)
+                                    v.setTextColor(BLUE)
+                                    v.iconTint =
+                                        android.content.res.ColorStateList.valueOf(BLUE)
+                                }
+                                tintAlpha > 0 -> {
+                                    v.backgroundTintList =
+                                        android.content.res.ColorStateList.valueOf(BLUE)
+                                    v.setTextColor(Color.WHITE)
+                                    v.iconTint =
+                                        android.content.res.ColorStateList.valueOf(Color.WHITE)
+                                }
+                                else -> {
+                                    v.setTextColor(BLUE)
+                                    v.iconTint =
+                                        android.content.res.ColorStateList.valueOf(BLUE)
+                                }
+                            }
+                        } catch (_: Throwable) { v.setTextColor(BLUE) }
                     }
                     is Button -> v.setTextColor(BLUE)
+                    is com.google.android.material.slider.Slider -> {
+                        try {
+                            v.thumbTintList =
+                                android.content.res.ColorStateList.valueOf(BLUE)
+                            v.trackActiveTintList =
+                                android.content.res.ColorStateList.valueOf(BLUE)
+                            v.trackInactiveTintList =
+                                android.content.res.ColorStateList.valueOf(CHIP)
+                        } catch (_: Throwable) {}
+                    }
+                    is android.widget.ProgressBar -> {
+                        try {
+                            v.indeterminateTintList =
+                                android.content.res.ColorStateList.valueOf(BLUE)
+                            v.progressTintList =
+                                android.content.res.ColorStateList.valueOf(BLUE)
+                        } catch (_: Throwable) {}
+                    }
+                    is com.google.android.material.tabs.TabLayout -> {
+                        try {
+                            v.setSelectedTabIndicatorColor(BLUE)
+                            v.setTabTextColors(MUTED, BLUE)
+                        } catch (_: Throwable) {}
+                    }
+                    is com.google.android.material.floatingactionbutton.FloatingActionButton -> {
+                        try {
+                            v.backgroundTintList =
+                                android.content.res.ColorStateList.valueOf(BLUE)
+                            v.imageTintList =
+                                android.content.res.ColorStateList.valueOf(Color.WHITE)
+                        } catch (_: Throwable) {}
+                    }
+                    is com.google.android.material.textfield.TextInputLayout -> {
+                        try {
+                            v.boxStrokeColor = BLUE
+                            v.hintTextColor =
+                                android.content.res.ColorStateList.valueOf(MUTED)
+                            v.defaultHintTextColor =
+                                android.content.res.ColorStateList.valueOf(MUTED)
+                        } catch (_: Throwable) {}
+                    }
                     is TextView -> {
                         val name = entryName(v)
                         v.setTextColor(when {
@@ -281,13 +394,24 @@ object IflyUi {
     const val HEADER_H_DP = 48
     fun applyTopInset(view: View) {
         val ctx = view.context
-        view.setPadding(dp(ctx, 16), dp(ctx, 24 + TOP_GAP_DP), dp(ctx, 16), dp(ctx, 8))
+        // 2.2.6 切页跳动根治之一：初始 padding 旧版写死 24dp 状态栏，
+        // insets 回调再改成真实状态栏高，首帧后内容下移几 dp = 跳一下。
+        // 初始值直接读系统 status_bar_height，与回调公式同值，首帧即定版。
+        val statusH = try {
+            val id = ctx.resources.getIdentifier(
+                "status_bar_height", "dimen", "android")
+            if (id > 0) ctx.resources.getDimensionPixelSize(id) else dp(ctx, 24)
+        } catch (_: Throwable) { dp(ctx, 24) }
+        view.setPadding(dp(ctx, 16), maxOf(statusH, dp(ctx, 24)) + dp(ctx, TOP_GAP_DP),
+            dp(ctx, 16), dp(ctx, 20))
         try {
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
                 val top = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
-                v.setPadding(dp(ctx, 16), maxOf(top, dp(ctx, 24)) + dp(ctx, TOP_GAP_DP),
-                    dp(ctx, 16), dp(ctx, 8))
+                val want = maxOf(top, dp(ctx, 24)) + dp(ctx, TOP_GAP_DP)
+                if (v.paddingTop != want) {
+                    v.setPadding(dp(ctx, 16), want, dp(ctx, 16), dp(ctx, 20))
+                }
                 insets
             }
             androidx.core.view.ViewCompat.requestApplyInsets(view)
@@ -548,23 +672,17 @@ object IflyUi {
     // 把 alpha 重置回 0.35 再闪一下。改法：窗口零动画瞬间切换（两页
     // 始终不透明），内容只做微上浮不碰 alpha，底栏胶囊照常滑动；
     // riseContent 加时间窗防重，同一切换只播一次。
-    private var lastRiseAt = 0L
-    private var lastRiseActivity: java.lang.ref.WeakReference<Activity>? = null
-    /** 切换时内容区轻微上浮（不含底栏，底栏固定；全程不透明防闪屏）。 */
+    /** 2.2.6 切页跳动根治之二：老板明确要切页不跳动。旧版每次切页把
+     *  内容区下移 10dp 再上浮回来，视觉上就是整页跳一下。直接取消内容
+     *  位移动画：切页瞬间替换、内容原地不动，只剩底栏胶囊滑动。 */
     private fun riseContent(activity: Activity) {
         try {
-            val now = android.os.SystemClock.uptimeMillis()
-            if (lastRiseActivity?.get() === activity && now - lastRiseAt < PAGE_MS) return
-            lastRiseAt = now
-            lastRiseActivity = java.lang.ref.WeakReference(activity)
             val root = (activity.findViewById<ViewGroup>(android.R.id.content))
                 ?.getChildAt(0) as? ViewGroup ?: return
             val content = if (root.childCount > 0) root.getChildAt(0) else return
             content.animate().cancel()
             content.alpha = 1f
-            content.translationY = dp(activity, 10).toFloat()
-            content.animate().translationY(0f).setDuration(180L)
-                .setInterpolator(navInterpolator()).start()
+            content.translationY = 0f
         } catch (e: Throwable) { log("riseContent", e) }
     }
 
@@ -3607,12 +3725,14 @@ class IflyParticleGlobeView(ctx: Context) : View(ctx) {
 }
 
 /**
- * 2.2.3 地球页放大版（老板定版预览）：深海大地球占卡宽约九成，
- * 青色粒子大陆+经纬线缓转，橙色粒子沿手机→前置→落地流动；
- * Energy 单节点时只画手机→节点。未连接慢呼吸，连接后加速。
+ * 2.2.6 世界地图（老板原型定版）：平面世界地图替代圆地球，
+ * 大陆点阵由 Natural Earth 真实海岸线按经纬度采样（160x64 点阵，
+ * 经度窗 -30..330，亚洲居中、美洲在右，与定版预览一致），
+ * 不是手描椭圆。橙色粒子沿起点->前置->出口流动，标记按真实
+ * 经纬度定位；Energy 单节点时起点->出口。未连接慢呼吸，连接后加速。
  */
 class IflyGlobePageView(ctx: Context) : View(ctx) {
-    // 2.2.4 两组动态效果开关（老板定版预览）：粒子流动 / 自转+呼吸光晕
+    // 两组动态效果开关（老板定版预览）：粒子流动 / 微光+呼吸光晕
     var particleFlow = true
         set(v) { field = v; invalidate() }
     var spinGlow = true
@@ -3620,7 +3740,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
     private var active = false
     private var chainMode = true
     private var firstLabel = "前置"
-    private var secondLabel = "落地"
+    private var secondLabel = "出口"
     private var phase = 0f
     private var running = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
@@ -3650,9 +3770,10 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = View.getDefaultSize(suggestedMinimumWidth, widthMeasureSpec)
+        // 平面地图宽高比约 1.65:1，比圆地球矮，动态卡完整露出不露边
         val desiredHeight = if (width > 0) {
-            minOf((width * 1.04f).toInt(), IflyUi.dp(context, 460))
-        } else IflyUi.dp(context, 340)
+            minOf((width * 0.62f).toInt(), IflyUi.dp(context, 300))
+        } else IflyUi.dp(context, 220)
         setMeasuredDimension(
             View.resolveSize(width, widthMeasureSpec),
             View.resolveSize(desiredHeight, heightMeasureSpec)
@@ -3670,23 +3791,71 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         super.onDetachedFromWindow()
     }
 
-    // 大陆粗轮廓（单位圆坐标椭圆），与仪表盘粒子地球同源但密度更高
-    private val land = listOf(
-        floatArrayOf(-0.48f, -0.36f, 0.40f, 0.28f),
-        floatArrayOf(-0.30f, 0.30f, 0.20f, 0.38f),
-        floatArrayOf(0.16f, -0.44f, 0.28f, 0.22f),
-        floatArrayOf(0.22f, 0.04f, 0.26f, 0.42f),
-        floatArrayOf(0.60f, -0.32f, 0.42f, 0.34f),
-        floatArrayOf(0.68f, 0.44f, 0.25f, 0.19f),
-    )
-
-    private fun isLand(x: Float, y: Float): Boolean {
-        for (e in land) {
-            val dx = (x - e[0]) / e[2]
-            val dy = (y - e[1]) / e[3]
-            if (dx * dx + dy * dy <= 1f) return true
+    companion object {
+        private const val COLS = 160
+        private const val ROWS = 64
+        private const val LON_START = -30f
+        private const val LAT_TOP = 78f
+        private const val STEP = 2.25f
+        // Natural Earth 海岸线采样点阵（行优先位图，base64）
+        private val LAND_B64 =
+            "HwCwAAAAAAQAAAAAAAAAEATn//8fAAAAAAeA/wE4AAAAAABsIwD4/x8AAABAAPz/JzAAAAAAgEPeBOD/DwAAAGDw//9//wFg" +
+            "AAGAfNg/wP8DAMA/ALb//////z3g//+7MPOA/wAA8P/4v////////8P/////4cN/cAB43/////////8f8f/////5gQ8AAL//" +
+            "////////vw/w////H4wABwAAP/n///////9HAuCP//8PeAAAAAgY/v//////DzAAAAP8/x/wAwAAEIL///////8DOAAAAPj/" +
+            "//gHAAA0/////////x8YAAAA8P//+R8AALD/////////LwAAAADg////HwAA8P////////8PAAAAAMD//38xAADg/7fv////" +
+            "/ycAAAAAgP///wMAAODnh/f/////IwAAAACA//9/AQAAfNgj5/////8QAAAAAID//z8AAAA8gPzP////dxAAAAAAgP//HwAA" +
+            "AByY/M////9PCAAAAACA//8PAAAA+AfT/////0cOAAAAAAD//w8AAAD8B+D/////jwAAAAAAAPz/BwAAAPy///////8PAAAA" +
+            "AAAA9P8DAAAA/v/v5////w8AAAAAAAD4BwIAAID//9+P////BwAAAAAAAOAHCgAAgP//v3/w//8LAAAAAAAAwAMAAADA//+/" +
+            "/+Cf/wAAAAAAAACAAwQAAID//z9/wI9fAAAAAAAAAIBHYAAAgP//fz7ABx8IAAAAAAAAAH4AAADA////DoABPggAAAAAAAAA" +
+            "4AEAAMD///8DgAE4AAAAAAAAAACAAQAAgP///w0AATAQAAAAAAAAAADxBgAA////DwACAjAAAAAAAAAAAPoHAAA+//8PAAAE" +
+            "IgAAAAAAAAAA+A8AAAD8/wcAAAoDAAAAAAAAAADwfwAAAPz/AwAAxAMAAAAAAAAAAPj/AAAA/P8BAADMEwEAAAAAAAAA/P8B" +
+            "AAD8/wAAAJiDHgAAAAAAAAD8/w8AAPh/AAAAEBB4AQAAAAAAAPz/PwAA8H8AAADgAHgAAAAAAAAA/P8/AADw/wAAAAAAgAAA" +
+            "AAAAAAD4/z8AAPD/AAAAAAAGAAAAAAAAAPD/HwAA+P8IAAAAwCMAAAAAAAAA8P8fAAD4fwwAAADwZwAgAAAAAADg/w8AAPg/" +
+            "DgAAAPB/AAAAAAAAAID/DwAA8B8GAAAA/v8AAAAAAAAAgP8PAADwPwYAAAD//wEAAAAAAACA/wMAAPAPAAAAAP7/AwAAAAAA" +
+            "AMD/AAAA4A8AAAAA/v8DAAAAAAAAwP8AAADgDwAAAAD+/wMAAAAAAADA/wAAAMAHAAAAAD7+AwAAAAAAAMB/AAAAQAAAAAAA" +
+            "BvgBAAAAAAAAwC8AAAAAAAAAAAAA8AEIAAAAAADgHwAAAAAAAAAAAAAAABgAAAAAAOADAAAAAAAAAAAAAMAADAAAAAAA4AEA" +
+            "AAAAAAAAAAAAAAAGAAAAAADgAQAAAAAAAAAAAAAAAAMAAAAAAOAAAAAAAAAAAAAAAAAAAAAAAAAA8AEAAAAAAAAAAAAAAAAA" +
+            "AAAAAABwAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAwAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAA="
+        private val landBits: ByteArray by lazy {
+            android.util.Base64.decode(LAND_B64, android.util.Base64.DEFAULT)
         }
-        return false
+        // 起点上海；各地区代表城市经纬度（标记定位用）
+        private val START = floatArrayOf(121.47f, 31.23f)
+        private val PLACES = mapOf(
+            "HK" to floatArrayOf(114.17f, 22.32f),
+            "JP" to floatArrayOf(139.69f, 35.69f),
+            "KR" to floatArrayOf(126.98f, 37.57f),
+            "SG" to floatArrayOf(103.85f, 1.29f),
+            "TW" to floatArrayOf(121.56f, 25.03f),
+            "US" to floatArrayOf(-118.24f, 34.05f),
+            "DE" to floatArrayOf(13.40f, 52.52f),
+            "GB" to floatArrayOf(-0.13f, 51.51f),
+            "NL" to floatArrayOf(4.90f, 52.37f),
+            "AU" to floatArrayOf(151.21f, -33.87f),
+            "CA" to floatArrayOf(-79.38f, 43.65f),
+            "FR" to floatArrayOf(2.35f, 48.86f),
+        )
+    }
+
+    private fun isLand(col: Int, row: Int): Boolean {
+        val i = row * COLS + col
+        if (i < 0 || i / 8 >= landBits.size) return false
+        return (landBits[i / 8].toInt() shr (i % 8)) and 1 == 1
+    }
+
+    /** 经纬度 -> 地图内像素坐标（与点阵同一投影窗）。 */
+    private fun project(lonLat: FloatArray, mapW: Float, mapH: Float): FloatArray {
+        var rel = (lonLat[0] - LON_START) % 360f
+        if (rel < 0) rel += 360f
+        val x = (rel / 360f * mapW).coerceIn(0f, mapW)
+        val y = (LAT_TOP - lonLat[1]) / (STEP * ROWS) * mapH
+        return floatArrayOf(x, y.coerceIn(0f, mapH))
+    }
+
+    private fun placeOf(label: String): FloatArray {
+        val code = label.substringAfterLast(' ').trim().uppercase()
+        return PLACES[code] ?: START
     }
 
     private fun drawLabel(canvas: Canvas, x: Float, y: Float, text: String, leftSide: Boolean) {
@@ -3716,10 +3885,14 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
 
     private fun drawRouteArc(
         canvas: Canvas,
-        x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float,
+        x0: Float, y0: Float, x1: Float, y1: Float,
         offset: Float
     ) {
         val density = resources.displayMetrics.density
+        // 控制点抬到两点中点上方，弧高随距离，近距离小弧不夸张
+        val dist = kotlin.math.hypot(x1 - x0, y1 - y0)
+        val cx = (x0 + x1) / 2f
+        val cy = minOf(y0, y1) - dist * 0.28f - 8f * density
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f * density
         paint.color = Color.parseColor("#FB923C")
@@ -3763,102 +3936,62 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         super.onDraw(canvas)
         if (width == 0 || height == 0) return
         val density = resources.displayMetrics.density
-        val cx = width / 2f
-        val cy = height / 2f
-        // 地球直径约占视图九成以上；卡片左右只留 12dp，整页主角就是它
-        val r = minOf(width, height) * 0.475f
+        val mapW = width.toFloat()
+        val mapH = height.toFloat()
 
-        // 外圈轨道
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1f * density
-        paint.color = Color.parseColor("#38BDF8")
-        paint.alpha = 54
-        canvas.drawCircle(cx, cy, r * 1.025f, paint)
-        paint.alpha = 30
-        canvas.drawCircle(cx, cy, r * 1.045f, paint)
-
-        // 球体深海渐变
-        paint.style = Paint.Style.FILL
-        paint.alpha = 255
-        paint.shader = android.graphics.RadialGradient(
-            cx - r * 0.35f, cy - r * 0.42f, r * 1.55f,
-            intArrayOf(
-                Color.parseColor("#17536B"),
-                Color.parseColor("#0B2A3A"),
-                Color.parseColor("#071826")
-            ),
-            floatArrayOf(0f, 0.58f, 1f),
-            android.graphics.Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, r, paint)
-        paint.shader = null
-
-        // 经纬线：经线椭圆宽度随相位变化，形成缓缓自转感
+        // 经纬网格（低透明，衬托地图不抢戏）
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f * density
         paint.color = Color.parseColor("#67E8F9")
-        for (fy in listOf(-0.66f, -0.33f, 0f, 0.33f, 0.66f)) {
-            val halfW = r * kotlin.math.sqrt(maxOf(0f, 1f - fy * fy))
-            paint.alpha = 58
-            canvas.drawOval(
-                cx - halfW, cy + fy * r - r * 0.15f,
-                cx + halfW, cy + fy * r + r * 0.15f, paint
-            )
+        paint.alpha = 26
+        for (i in 1 until 12) {
+            val x = mapW * i / 12f
+            canvas.drawLine(x, 0f, x, mapH, paint)
         }
-        for (i in 0 until 6) {
-            val halfW = r * kotlin.math.abs(
-                kotlin.math.cos((if (spinGlow) phase * 0.16 else 0.0) + i * Math.PI / 6.0).toFloat()
-            ).coerceAtLeast(0.04f)
-            paint.alpha = 50
-            canvas.drawOval(cx - halfW, cy - r, cx + halfW, cy + r, paint)
+        for (i in 1 until 6) {
+            val y = mapH * i / 6f
+            canvas.drawLine(0f, y, mapW, y, paint)
         }
-        paint.alpha = 120
-        paint.strokeWidth = 1.4f * density
-        canvas.drawCircle(cx, cy, r, paint)
 
-        // 青色粒子大陆，整体轻微横移配合自转
+        // 青色粒子大陆（真实海岸线点阵，微光闪烁随呼吸光晕开关）
         paint.style = Paint.Style.FILL
-        val shift = if (spinGlow) kotlin.math.sin(phase * 0.16).toFloat() * 0.025f else 0f
-        val step = 0.058f // globe-page
-        var gx = -0.94f
+        val cellW = mapW / COLS
+        val cellH = mapH / ROWS
+        val dotR = minOf(cellW, cellH) * 0.34f
         var idx = 0
-        while (gx <= 0.94f) {
-            var gy = -0.94f
-            while (gy <= 0.94f) {
-                val x = gx + shift
-                if (x * x + gy * gy <= 0.94f && isLand(gx, gy)) {
-                    val tw = if (spinGlow) 0.55f + 0.45f * kotlin.math.sin(phase * 3f + idx * 1.37f).toFloat() else 0.7f
-                    paint.color = Color.parseColor("#67E8F9")
-                    paint.alpha = ((if (active) 145 else 102) + 92 * tw).toInt().coerceIn(0, 255)
-                    canvas.drawCircle(cx + x * r, cy + gy * r, 1.55f * density, paint)
-                    idx++
-                }
-                gy += step
+        for (row in 0 until ROWS) {
+            for (col in 0 until COLS) {
+                if (!isLand(col, row)) continue
+                val tw = if (spinGlow) 0.55f + 0.45f *
+                    kotlin.math.sin(phase * 3f + idx * 1.37f).toFloat() else 0.7f
+                paint.color = Color.parseColor("#67E8F9")
+                paint.alpha = ((if (active) 145 else 102) + 92 * tw).toInt().coerceIn(0, 255)
+                canvas.drawCircle(
+                    (col + 0.5f) * cellW, (row + 0.5f) * cellH, dotR, paint)
+                idx++
             }
-            gx += step
         }
         paint.alpha = 255
 
+        val o = project(START, mapW, mapH)
         if (chainMode) {
-            val ox = cx; val oy = cy + r * 0.02f
-            val fx = cx - r * 0.34f; val fy = cy + r * 0.42f
-            val lx = cx + r * 0.48f; val ly = cy - r * 0.34f
-            drawRouteArc(canvas, ox, oy, cx - r * 0.30f, cy - r * 0.08f, fx, fy, 0f)
-            drawRouteArc(canvas, fx, fy, cx + r * 0.02f, cy - r * 0.72f, lx, ly, 0.5f)
-            drawPoint(canvas, ox, oy, "#F59E0B")
-            drawPoint(canvas, fx, fy, "#F59E0B")
-            drawPoint(canvas, lx, ly, "#F59E0B")
-            drawLabel(canvas, ox, oy, "手机", false)
-            drawLabel(canvas, fx, fy, firstLabel, true)
-            drawLabel(canvas, lx, ly, secondLabel, false)
+            val f = project(placeOf(firstLabel), mapW, mapH)
+            val l = project(placeOf(secondLabel), mapW, mapH)
+            drawRouteArc(canvas, o[0], o[1], f[0], f[1], 0f)
+            drawRouteArc(canvas, f[0], f[1], l[0], l[1], 0.5f)
+            drawPoint(canvas, o[0], o[1], "#F59E0B")
+            drawPoint(canvas, f[0], f[1], "#F59E0B")
+            drawPoint(canvas, l[0], l[1], "#F59E0B")
+            drawLabel(canvas, o[0], o[1], "起点", false)
+            drawLabel(canvas, f[0], f[1], firstLabel, true)
+            drawLabel(canvas, l[0], l[1], secondLabel, false)
         } else {
-            val ox = cx - r * 0.28f; val oy = cy + r * 0.24f
-            val nx = cx + r * 0.48f; val ny = cy - r * 0.34f
-            drawRouteArc(canvas, ox, oy, cx + r * 0.02f, cy - r * 0.68f, nx, ny, 0f)
-            drawPoint(canvas, ox, oy, "#F59E0B")
-            drawPoint(canvas, nx, ny, "#F59E0B")
-            drawLabel(canvas, ox, oy, "手机", true)
-            drawLabel(canvas, nx, ny, secondLabel, false)
+            val n = project(placeOf(secondLabel), mapW, mapH)
+            drawRouteArc(canvas, o[0], o[1], n[0], n[1], 0f)
+            drawPoint(canvas, o[0], o[1], "#F59E0B")
+            drawPoint(canvas, n[0], n[1], "#F59E0B")
+            drawLabel(canvas, o[0], o[1], "起点", false)
+            drawLabel(canvas, n[0], n[1], secondLabel, true)
         }
         paint.alpha = 255
     }
