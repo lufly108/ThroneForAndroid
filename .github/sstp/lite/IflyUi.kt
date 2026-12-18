@@ -2827,7 +2827,7 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
                         if (text.isEmpty()) {
                             Toast.makeText(this, "剪贴板是空的，先复制节点链接", Toast.LENGTH_SHORT).show()
                         } else {
-                            SubscribeFlows.importText(this, text, currentGid())
+                            SubscribeFlows.importText(host as androidx.fragment.app.FragmentActivity, text, currentGid())
                             handler.postDelayed({ IflyChain.invalidate(); lastLatencySig = ""; renderNodes() }, 1500)
                         }
                     }
@@ -2849,7 +2849,7 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
         if (requestCode == REQ_IMPORT_FILE && resultCode == Activity.RESULT_OK) {
             val uri = data?.data
             if (uri != null) {
-                SubscribeFlows.importUris(this, listOf(uri), currentGid())
+                SubscribeFlows.importUris(host as androidx.fragment.app.FragmentActivity, listOf(uri), currentGid())
                 handler.postDelayed({ IflyChain.invalidate(); lastLatencySig = ""; renderNodes() }, 1500)
             }
         }
@@ -2864,7 +2864,7 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
         val texts = intent?.getStringArrayListExtra("importTexts") ?: return
         intent.removeExtra("importTexts")
         if (texts.isNotEmpty()) {
-            SubscribeFlows.importTexts(this, texts, currentGid())
+            SubscribeFlows.importTexts(host as androidx.fragment.app.FragmentActivity, texts, currentGid())
             handler.postDelayed({ IflyChain.invalidate(); lastLatencySig = ""; renderNodes() }, 1500)
         }
     }
