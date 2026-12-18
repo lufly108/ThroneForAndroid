@@ -1361,6 +1361,7 @@ class SstpLiteActivity : ThemedActivity() {
             background = IflyUi.pageBackground(context)
         }
         val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            tag = IflyUi.CONTENT_TAG
             isVerticalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)

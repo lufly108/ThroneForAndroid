@@ -680,12 +680,22 @@ object IflyUi {
     /** 2.2.6 切页跳动根治之二：老板明确要切页不跳动。旧版每次切页把
      *  内容区下移 10dp 再上浮回来，视觉上就是整页跳一下。直接取消内容
      *  位移动画：切页瞬间替换、内容原地不动，只剩底栏胶囊滑动。 */
+    // 2.2.9 内容区精确定位：配置页根布局是 FrameLayout，child0 是含底栏的
+    // 整列，旧版 content()=child0 把底栏一起滑走/裁切。四页内容区统一打
+    // tag，滑动/入场只移打 tag 的内容区，底栏永远钉死。
+    const val CONTENT_TAG = "ifly_page_content"
+    fun pageContent(activity: Activity): View? {
+        val root = (activity.findViewById<ViewGroup>(android.R.id.content))
+            ?.getChildAt(0) as? ViewGroup ?: return null
+        return root.findViewWithTag<View>(CONTENT_TAG)
+            ?: if (root.childCount > 0) root.getChildAt(0) else null
+    }
+
     private fun riseContent(activity: Activity) {
         try {
-            val root = (activity.findViewById<ViewGroup>(android.R.id.content))
-                ?.getChildAt(0) as? ViewGroup ?: return
-            val content = if (root.childCount > 0) root.getChildAt(0) else return
-            content.animate().cancel()
+            val content = pageContent(activity) ?: return
+            // 2.2.9 不再 animate().cancel()：bottomNav 的 post 在入场动画
+            // 起步后执行，cancel 会把内容冻在偏移位置（卡片被裁/窄一截）。
             content.alpha = 1f
             content.translationY = 0f
         } catch (e: Throwable) { log("riseContent", e) }
@@ -713,16 +723,20 @@ object IflyUi {
         // CLEAR_TOP 复用旧页：清掉上次滑动残留的内容偏移，防跳位；
         // 滑动换页入场：只让内容区从入场侧滑入，底栏全程钉死不动。
         try {
-            val root = (activity.findViewById<ViewGroup>(android.R.id.content))
-                ?.getChildAt(0) as? ViewGroup
-            root?.getChildAt(0)?.let { c ->
+            pageContent(activity)?.let { c ->
                 c.animate().cancel()
                 if (navEnterDir != 0) {
+                    // 2.2.9 入场偏移=剩余距离（上限 0.62 屏宽）：出发页
+                    // 已拖走 progress，目标页连续滑入；封顶防 fling 时
+                    // 内容几乎全在屏外、整屏只剩背景。
                     val w = activity.resources.displayMetrics.widthPixels.toFloat()
-                    c.translationX = navEnterDir * w * (1f - navEnterProgress) * 0.55f
+                    c.translationX = navEnterDir * w *
+                        minOf(1f - navEnterProgress, 0.62f)
                     c.animate().translationX(0f)
                         .setDuration(maxOf(120L, navDuration))
-                        .setInterpolator(navInterpolator()).start()
+                        .setInterpolator(navInterpolator())
+                        .withEndAction { c.translationX = 0f }
+                        .start()
                     navEnterDir = 0; navEnterProgress = 0f
                 } else c.translationX = 0f
             }
@@ -906,28 +920,21 @@ object IflyUi {
         // 入场无效，系统默认整页横滑回来=底栏跟着滑。改用启动时带
         // makeCustomAnimation(0,0) 零动画参数，目标页入场/出发页退场都无动画，
         // 两页全程不透明（不闪屏），底栏同位置不动，只胶囊滑动+内容微上浮。
+        // 2.2.9 窗口零动画（底栏钉死、只胶囊滑动）；滑动换页时目标页
+        // 内容区从剩余距离滑入，点底栏则清掉入场方向防残留偏移。
         if (progress > 0f) {
-            // 2.2.8 老板实测：窗口整页滑动动画把底栏一起带走（底栏未固定）。
-            // 改窗口零动画：出发页内容已跟手滑出，目标页只内容区滑入，
-            // 两页底栏同位置钉死、只胶囊滑动。
             navEnterDir = if (to > from) 1 else -1
             navEnterProgress = progress
-            val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
-            activity.startActivity(Intent(activity, cls).apply {
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }, opts.toBundle())
-            @Suppress("DEPRECATION")
-            activity.overridePendingTransition(0, 0)
-            noWindowTransition(activity)
         } else {
-            val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
-            activity.startActivity(Intent(activity, cls).apply {
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }, opts.toBundle())
-            @Suppress("DEPRECATION")
-            activity.overridePendingTransition(0, 0)
-            noWindowTransition(activity)
+            navEnterDir = 0; navEnterProgress = 0f
         }
+        val opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0)
+        activity.startActivity(Intent(activity, cls).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }, opts.toBundle())
+        @Suppress("DEPRECATION")
+        activity.overridePendingTransition(0, 0)
+        noWindowTransition(activity)
     }
 
     /**
@@ -949,8 +956,8 @@ object IflyUi {
         private fun root(): View? =
             (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
 
-        /** 只移内容区（根布局第一个子 View），底栏固定不动只胶囊同步。 */
-        private fun content(): View? = (root() as? ViewGroup)?.getChildAt(0)
+        /** 只移打 tag 的内容区，底栏固定不动只胶囊同步（2.2.9）。 */
+        private fun content(): View? = pageContent(activity)
 
         // 2.2.8 性能：旧版 ACTION_DOWN 全树递归+逐个 getLocationOnScreen，
         // 配置页节点多时按下就卡。改沿命中路径单链下钻，只查手指下那条链。
@@ -1004,6 +1011,7 @@ object IflyUi {
                             kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
                             engaged = true
                             engageDx = dx // 扣掉接管阈值，位移从 0 起 1:1 跟手不跳
+                            content()?.animate()?.cancel()
                             val cancel = MotionEvent.obtain(ev)
                             cancel.action = MotionEvent.ACTION_CANCEL
                             root()?.dispatchTouchEvent(cancel)
@@ -1011,9 +1019,8 @@ object IflyUi {
                         } else return false
                     }
                     val r = content() ?: return true
-                    if (r.layerType != View.LAYER_TYPE_HARDWARE)
-                        r.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                    r.animate().cancel()
+                    // 2.2.9 不开硬件层：大 ScrollView 接管瞬间整层栅格化
+                    // 就是拖拽起步那一下卡顿；translationX 本身走渲染线程。
                     val raw = dx - engageDx
                     val shift = shiftFor(raw, r.width)
                     r.translationX = shift
@@ -1027,9 +1034,7 @@ object IflyUi {
                     if (engaged) {
                         engaged = false
                         val r = content()
-                        r?.animate()?.translationX(0f)?.setDuration(180)
-                            ?.withEndAction { r.setLayerType(View.LAYER_TYPE_NONE, null) }
-                            ?.start()
+                        r?.animate()?.translationX(0f)?.setDuration(180)?.start()
                         springNav(activity, index, dragTarget, 180)
                         dragTarget = -1
                     }
@@ -1061,26 +1066,22 @@ object IflyUi {
                         else -> -1
                     }
                     if (target in 0..3) {
-                        // 2.2.8：出发页内容先快速滑出（底栏不动），再零动画切页，
-                        // 目标页内容滑入续上，不整窗滑动、不带底栏。
+                        // 2.2.9 老板视频实测：旧版出发页先滑空再切页，
+                        // 中间整屏只剩背景+底栏（露空/卡顿感）。改松手
+                        // 立即切页，目标页内容从剩余距离连续滑入，一段
+                        // 动画走完；出发页偏移在下次 onResume 时归零。
                         val effProgress = if ((target > index && shift < 0) ||
                             (target < index && shift > 0)) progress else 0f
-                        val outX = if (target > index) -width.toFloat() else width.toFloat()
-                        val dur = (150 - effProgress * 60).toLong().coerceIn(90L, 150L)
-                        if (r == null) goPage(activity, index, target, effProgress)
-                        else { switching = true; r.animate().translationX(outX).setDuration(dur)
-                            .setInterpolator(navInterpolator())
-                            .withEndAction {
-                                r.setLayerType(View.LAYER_TYPE_NONE, null)
-                                if (!activity.isFinishing)
-                                    goPage(activity, index, target, effProgress)
-                                switching = false
-                            }.start() }
+                        switching = true
+                        goPage(activity, index, target, maxOf(effProgress, 0.01f))
+                        // 目标页已盖住出发页，下一帧归零残留偏移防复用跳位
+                        r?.post { r.translationX = 0f }
+                        switching = false
                     } else {
                         val duration = (160 + progress * 200).toLong().coerceIn(160L, 280L)
                         r?.animate()?.translationX(0f)?.setDuration(duration)
                             ?.setInterpolator(navInterpolator())
-                            ?.withEndAction { r.setLayerType(View.LAYER_TYPE_NONE, null) }
+                            ?.withEndAction { r.translationX = 0f }
                             ?.start()
                         springNav(activity, index, dragTarget, duration)
                     }
@@ -1255,6 +1256,7 @@ class IflyHomeActivity : ThemedActivity() {
             background = IflyUi.pageBackground(context)
         }
         val scroll = ScrollView(this).apply {
+            tag = IflyUi.CONTENT_TAG
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
@@ -1984,6 +1986,7 @@ class IflyConfigActivity : ThemedActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val content = LinearLayout(this).apply {
+            tag = IflyUi.CONTENT_TAG
             orientation = LinearLayout.VERTICAL
             IflyUi.applyTopInset(this)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -2864,6 +2867,7 @@ class IflyToolsActivity : ThemedActivity() {
             orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground(context)
         }
         val scroll = ScrollView(this).apply {
+            tag = IflyUi.CONTENT_TAG
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val content = LinearLayout(this).apply {
