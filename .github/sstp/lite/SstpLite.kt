@@ -1148,14 +1148,14 @@ class SstpLiteActivity : ThemedActivity() {
         when {
             IflyTest.activeKey == key -> {
                 if (IflyTest.stopActive(key)) {
-                    Toast.makeText(this, "已停止$label测速", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "已停止${label}测速", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, "$label测速收尾中", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "${label}测速收尾中", Toast.LENGTH_SHORT).show()
                 }
             }
             IflyTest.queuedKey == key -> {
                 if (IflyTest.cancelQueued(key)) {
-                    Toast.makeText(this, "已取消$label排队", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "已取消${label}排队", Toast.LENGTH_SHORT).show()
                 }
             }
             ids.isEmpty() -> Toast.makeText(this, "没有可测节点", Toast.LENGTH_SHORT).show()
@@ -1250,7 +1250,7 @@ class SstpLiteActivity : ThemedActivity() {
             )
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, IflyUi.dp(this@SstpLiteActivity, 42))
-            contentDescription = "$label全部测速"
+            contentDescription = "${label}全部测速"
             setOnClickListener { testNodes(key, ids(), label) }
         }
 
