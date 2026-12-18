@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.MotionEvent
@@ -593,6 +594,76 @@ object IflyUi {
     private var navEnterProgress = 0f
     // consumeNav 的 post 待执行标记：防 onResume 的 replayNav 抢先把胶囊归位造成一帧跳位
     private var navPendingBar: java.lang.ref.WeakReference<NavBar>? = null
+    // 2.2.10 滑动丝滑根治（团队模式 Groq+Fosta 共识）：旧版拖拽/入场都只有
+    // 一页在滑、另一侧露空背景，看着重叠卡顿。改快照双页并排：拖拽时邻页
+    // 缓存快照贴在出发页旁跟手，松手切页后出发页快照 overlay 与目标页
+    // 真实内容同一动画并排滑完，屏幕全程被两页覆盖，如 ViewPager。
+    private val pageSnapshots = arrayOfNulls<Bitmap>(4)
+    private var departFrom = -1
+    @Volatile var navBusyUntil = 0L
+        private set
+    var navEnterAnimating = false
+        private set
+    fun markNavBusy(ms: Long) {
+        navBusyUntil = maxOf(navBusyUntil, android.os.SystemClock.uptimeMillis() + ms)
+    }
+    fun navBusy() = android.os.SystemClock.uptimeMillis() < navBusyUntil
+
+    /** 截内容区快照（0.75 缩放省内存/绘制，滑动中看不出糊）。复用 buffer 防 GC。 */
+    fun capturePage(activity: Activity, index: Int): Boolean {
+        if (index !in 0..3) return false
+        return try {
+            val c = pageContent(activity) ?: return false
+            if (c.width <= 0 || c.height <= 0) return false
+            val w = (c.width * 3 / 4).coerceAtLeast(1)
+            val h = (c.height * 3 / 4).coerceAtLeast(1)
+            var bmp = pageSnapshots[index]
+            if (bmp == null || bmp.width != w || bmp.height != h || bmp.isRecycled) {
+                bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                pageSnapshots[index] = bmp
+            }
+            val canvas = Canvas(bmp)
+            canvas.scale(0.75f, 0.75f)
+            // 铺同款渐变底，快照与真实页接缝不露色差
+            pageBackground(activity).apply {
+                setBounds(0, 0, c.width, c.height); draw(canvas)
+            }
+            c.draw(canvas)
+            true
+        } catch (e: Throwable) { log("capturePage", e); false }
+    }
+
+    fun snapshotOf(index: Int): Bitmap? =
+        if (index in 0..3) pageSnapshots[index]?.takeIf { !it.isRecycled } else null
+
+    /** 快照 overlay 挂到 android.R.id.content（FrameLayout），只盖内容区不盖底栏。 */
+    fun addSnapshotOverlay(activity: Activity, bmp: Bitmap, contentH: Int): ImageView? {
+        return try {
+            val frame = activity.findViewById<ViewGroup>(android.R.id.content) ?: return null
+            ImageView(activity).apply {
+                setImageBitmap(bmp)
+                scaleType = ImageView.ScaleType.FIT_XY
+                isClickable = false; isFocusable = false
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, contentH)
+                frame.addView(this)
+            }
+        } catch (e: Throwable) { log("addSnapshotOverlay", e); null }
+    }
+
+    fun removeOverlay(v: View?) {
+        try { (v?.parent as? ViewGroup)?.removeView(v) } catch (_: Throwable) {}
+    }
+
+    /** 到达页安定后空闲截快照，供下次拖拽邻页并排；滑动中不截防抢帧。 */
+    fun scheduleCapture(activity: Activity, index: Int) {
+        val c = pageContent(activity) ?: return
+        c.postDelayed({
+            if (!navBusy() && !navEnterAnimating && c.translationX == 0f &&
+                c.isAttachedToWindow) capturePage(activity, index)
+        }, 550)
+    }
 
     private class NavBar(
         val indicator: View, val selected: Int,
@@ -609,8 +680,14 @@ object IflyUi {
     private fun navInterpolator() =
         android.view.animation.PathInterpolator(0f, 0f, 0.58f, 1f) // FlClash Curves.easeOut
 
+    private var lastPaintKey = ""
     private fun paintNav(bar: NavBar, from: Int, to: Int, fraction: Float) {
         val f = fraction.coerceIn(0f, 1f)
+        // 2.2.10 拖拽每 MOVE 都 setColorFilter/改字重是掉帧源之一：
+        // 进度变化 <0.01 且粗细档不变就跳过重绘。
+        val key = "${System.identityHashCode(bar)}:$from>$to:${(f * 100).toInt()}:$MUTED"
+        if (key == lastPaintKey) return
+        lastPaintKey = key
         for (i in 0..3) {
             val color = when {
                 from == to -> if (i == to) Color.WHITE else MUTED
@@ -720,43 +797,68 @@ object IflyUi {
 
     /** 页面恢复时（CLEAR_TOP 复用旧页）补播胶囊滑动；无待播则归位选中。 */
     fun replayNav(activity: Activity) {
-        // CLEAR_TOP 复用旧页：清掉上次滑动残留的内容偏移，防跳位；
-        // 滑动换页入场：只让内容区从入场侧滑入，底栏全程钉死不动。
         try {
             pageContent(activity)?.let { c ->
                 c.animate().cancel()
                 if (navEnterDir != 0) {
-                    // 2.2.9 入场偏移=剩余距离（上限 0.62 屏宽）：出发页
-                    // 已拖走 progress，目标页连续滑入；封顶防 fling 时
-                    // 内容几乎全在屏外、整屏只剩背景。
+                    // 2.2.10 双页并排入场：出发页快照 overlay 与目标页真实
+                    // 内容同一 ValueAnimator 驱动，s 从已拖进度连续到 1，
+                    // 位置/速度都接得上手指，不露空、不重叠、不冻帧跳变。
+                    val dir = navEnterDir
+                    val startS = navEnterProgress.coerceIn(0f, 0.95f)
                     val w = activity.resources.displayMetrics.widthPixels.toFloat()
-                    c.translationX = navEnterDir * w *
-                        minOf(1f - navEnterProgress, 0.62f)
-                    c.animate().translationX(0f)
-                        .setDuration(maxOf(120L, navDuration))
-                        .setInterpolator(navInterpolator())
-                        .withEndAction { c.translationX = 0f }
-                        .start()
+                    val bmp = snapshotOf(departFrom)
+                    // overlay 高按快照宽高比算（onResume 时内容可能还没布局，c.height=0）
+                    val overlayH = if (bmp != null && bmp.width > 0)
+                        (w * bmp.height / bmp.width).toInt() else c.height
+                    val overlay = if (bmp != null) addSnapshotOverlay(activity, bmp, overlayH) else null
+                    c.translationX = dir * (1f - startS) * w
+                    overlay?.translationX = -dir * startS * w
                     navEnterDir = 0; navEnterProgress = 0f
+                    navEnterAnimating = true
+                    markNavBusy(navDuration + 80)
+                    val anim = android.animation.ValueAnimator.ofFloat(startS, 1f)
+                    anim.duration = maxOf(140L, navDuration)
+                    anim.interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+                    anim.addUpdateListener {
+                        val sv = it.animatedValue as Float
+                        c.translationX = dir * (1f - sv) * w
+                        overlay?.translationX = -dir * sv * w
+                    }
+                    anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(a: android.animation.Animator) {
+                            c.translationX = 0f
+                            removeOverlay(overlay)
+                            navEnterAnimating = false
+                        }
+                        override fun onAnimationCancel(a: android.animation.Animator) {
+                            c.translationX = 0f
+                            removeOverlay(overlay)
+                            navEnterAnimating = false
+                        }
+                    })
+                    anim.start()
                 } else c.translationX = 0f
             }
-        } catch (e: Throwable) { log("replayNavReset", e) }
+        } catch (e: Throwable) { log("replayNavReset", e); navEnterAnimating = false }
         val bar = navBars[activity] ?: return
         if (navFrom in 0..3 && navFrom != bar.selected) riseContent(activity)
-        if (navPendingBar?.get() === bar) return // 胶囊续滑已排队，等它与转场同步起步
+        if (navPendingBar?.get() === bar) {
+            scheduleCapture(activity, bar.selected); return
+        }
         if (navFrom in 0..3 && navFrom != bar.selected) consumeNav(bar)
         else if (navFrom == bar.selected || navFrom == -1) {
-            // 拖拽同步可能把胶囊留在半路（如弹簧动画被打断），恢复时归位
             bar.indicator.animate().cancel()
             bar.indicator.translationX = bar.pos(bar.selected)
             paintNav(bar, bar.selected, bar.selected, 1f)
         }
+        scheduleCapture(activity, bar.selected)
     }
 
     /** 跟手拖拽时当前页胶囊同步移动：fraction=页面已拖比例（0..1）。 */
     fun dragNav(activity: Activity, from: Int, to: Int, fraction: Float) {
         val bar = navBars[activity] ?: return
-        bar.indicator.animate().cancel()
+        if (fraction <= 0.02f) bar.indicator.animate().cancel()
         if (to !in 0..3 || to == from) {
             bar.indicator.translationX = bar.pos(from)
             paintNav(bar, from, from, 1f)
@@ -903,13 +1005,13 @@ object IflyUi {
      * 底栏/滑动换页：整页横向平移，CLEAR_TOP 复用已有页不堆栈。
      * [progress] 为跟手已拖比例（点底栏=0），转场从该进度分档续滑不跳变。
      */
-    fun goPage(activity: Activity, from: Int, to: Int, progress: Float = 0f) {
+    fun goPage(activity: Activity, from: Int, to: Int, progress: Float = 0f, durationMs: Long = 0L) {
         if (to == from || to !in 0..3) return
         // 2.1.21 固定底栏点击切换：原地淡入淡出，不整页横滑翻页；
         // 两页底栏同位置交叉淡化看起来固定不动，胶囊在新页内滑动到选中项。
         navFrom = from
         navProgress = progress.coerceIn(0f, 1f)
-        navDuration = if (progress > 0f) tierDuration(tierFor(progress)) else PAGE_MS
+        navDuration = if (durationMs > 0) durationMs else if (progress > 0f) tierDuration(tierFor(progress)) else PAGE_MS
         val cls = when (to) {
             0 -> IflyHomeActivity::class.java
             1 -> SstpLiteActivity::class.java
@@ -925,6 +1027,7 @@ object IflyUi {
         if (progress > 0f) {
             navEnterDir = if (to > from) 1 else -1
             navEnterProgress = progress
+            departFrom = from
         } else {
             navEnterDir = 0; navEnterProgress = 0f
         }
@@ -952,26 +1055,37 @@ object IflyUi {
         private var dragTarget = -1
         private var tracker: android.view.VelocityTracker? = null
         private var switching = false
+        // 2.2.10 缓存内容区/根布局，MOVE 不再 findViewWithTag 全树查找
+        private var cachedContent: View? = null
+        private var cachedRoot: View? = null
+        // 拖拽邻页快照 overlay（双页并排跟手）
+        private var neighborOverlay: ImageView? = null
+        private var neighborIndex = -1
 
-        private fun root(): View? =
-            (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
+        private fun root(): View? {
+            if (cachedRoot?.isAttachedToWindow != true)
+                cachedRoot = (activity.findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
+            return cachedRoot
+        }
 
         /** 只移打 tag 的内容区，底栏固定不动只胶囊同步（2.2.9）。 */
-        private fun content(): View? = pageContent(activity)
+        private fun content(): View? {
+            if (cachedContent?.isAttachedToWindow != true) cachedContent = pageContent(activity)
+            return cachedContent
+        }
 
-        // 2.2.8 性能：旧版 ACTION_DOWN 全树递归+逐个 getLocationOnScreen，
-        // 配置页节点多时按下就卡。改沿命中路径单链下钻，只查手指下那条链。
-        private fun inHorizontalScroller(view: View, x: Int, y: Int): Boolean {
+        // 2.2.10 无分配命中检测：用相对坐标下钻，不再 getLocationOnScreen+IntArray
+        private fun inHorizontalScroller(view: View, x: Float, y: Float): Boolean {
             if (view is android.widget.HorizontalScrollView ||
                 view is android.widget.Switch || view is android.widget.SeekBar) return true
             if (view !is ViewGroup) return false
             for (i in view.childCount - 1 downTo 0) {
                 val c = view.getChildAt(i)
                 if (c.visibility != View.VISIBLE) continue
-                val loc = IntArray(2); c.getLocationOnScreen(loc)
-                if (x in loc[0] until loc[0] + c.width &&
-                    y in loc[1] until loc[1] + c.height)
-                    return inHorizontalScroller(c, x, y)
+                val cx = x - c.left + view.scrollX
+                val cy = y - c.top + view.scrollY
+                if (cx >= 0 && cx < c.width && cy >= 0 && cy < c.height)
+                    return inHorizontalScroller(c, cx, cy)
             }
             return false
         }
@@ -985,19 +1099,67 @@ object IflyUi {
             return kotlin.math.sign(raw) * limit * (1f - kotlin.math.exp(-a / limit))
         }
 
+        /** 邻页快照贴到出发页旁并排；无缓存（首访）则不加，退回单页滑。 */
+        private fun ensureNeighbor(target: Int, contentH: Int) {
+            if (target == neighborIndex && neighborOverlay != null) return
+            removeOverlay(neighborOverlay); neighborOverlay = null; neighborIndex = -1
+            if (target !in 0..3) return
+            val bmp = snapshotOf(target) ?: return
+            neighborOverlay = addSnapshotOverlay(activity, bmp, contentH)
+            if (neighborOverlay != null) neighborIndex = target
+        }
+
+        private fun dropNeighbor() {
+            removeOverlay(neighborOverlay); neighborOverlay = null; neighborIndex = -1
+        }
+
+        /** 未换页弹回：内容+邻页快照同一动画并排弹回，完事撤 overlay。 */
+        private fun springBack(duration: Long) {
+            val r = content()
+            val startShift = r?.translationX ?: 0f
+            val overlay = neighborOverlay
+            val w = (r?.width ?: activity.resources.displayMetrics.widthPixels).toFloat()
+            val side = if (neighborIndex > index) w else -w
+            markNavBusy(duration + 60)
+            if (overlay == null) {
+                r?.animate()?.translationX(0f)?.setDuration(duration)
+                    ?.setInterpolator(navInterpolator())
+                    ?.withEndAction { r.translationX = 0f }?.start()
+            } else {
+                val anim = android.animation.ValueAnimator.ofFloat(startShift, 0f)
+                anim.duration = duration
+                anim.interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+                anim.addUpdateListener {
+                    val v = it.animatedValue as Float
+                    r?.translationX = v
+                    overlay.translationX = v + side
+                }
+                anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: android.animation.Animator) {
+                        r?.translationX = 0f; dropNeighbor()
+                    }
+                    override fun onAnimationCancel(a: android.animation.Animator) {
+                        r?.translationX = 0f; dropNeighbor()
+                    }
+                })
+                anim.start()
+            }
+            springNav(activity, index, dragTarget, duration)
+        }
+
         fun onTouch(ev: MotionEvent): Boolean {
-            if (switching) return true // 滑出动画中不接新触摸，防取消动画误触发切页
-            // 2.2.7 老板中途加项：恢复左右滑切四页。外部模型交叉审查后定版：
-            // 只移内容区、底栏固定、横向明显占优才接管并取消子控件按下态。
+            if (switching || navEnterAnimating) return true // 入场动画中不接触摸防打架
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = ev.x; downY = ev.y; engaged = false; dragTarget = -1
                     tracker?.recycle()
                     tracker = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
                     val r = root()
-                    blocked = r != null && inHorizontalScroller(
-                        r, ev.rawX.toInt(), ev.rawY.toInt())
-                    // 底栏区域不接管滑动，点底栏照常
+                    // 一次取根布局屏幕坐标换算相对坐标（状态栏偏移不能省）
+                    blocked = if (r == null) false else {
+                        val loc = IntArray(2); r.getLocationOnScreen(loc)
+                        inHorizontalScroller(r, ev.rawX - loc[0], ev.rawY - loc[1])
+                    }
                     val screenH = activity.resources.displayMetrics.heightPixels
                     if (ev.rawY > screenH - dp(activity, 110)) blocked = true
                 }
@@ -1010,7 +1172,7 @@ object IflyUi {
                         if (kotlin.math.abs(dx) > dp(activity, 12) &&
                             kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
                             engaged = true
-                            engageDx = dx // 扣掉接管阈值，位移从 0 起 1:1 跟手不跳
+                            engageDx = dx
                             content()?.animate()?.cancel()
                             val cancel = MotionEvent.obtain(ev)
                             cancel.action = MotionEvent.ACTION_CANCEL
@@ -1019,12 +1181,15 @@ object IflyUi {
                         } else return false
                     }
                     val r = content() ?: return true
-                    // 2.2.9 不开硬件层：大 ScrollView 接管瞬间整层栅格化
-                    // 就是拖拽起步那一下卡顿；translationX 本身走渲染线程。
+                    markNavBusy(120) // 拖拽中暂停地球/波形 ticker 抢帧
                     val raw = dx - engageDx
                     val shift = shiftFor(raw, r.width)
                     r.translationX = shift
                     dragTarget = index + if (raw < 0) 1 else -1
+                    // 邻页快照并排跟手：始终贴在出发页侧边，屏幕不露空
+                    ensureNeighbor(dragTarget, r.height)
+                    neighborOverlay?.translationX =
+                        shift + if (dragTarget > index) r.width.toFloat() else -r.width.toFloat()
                     val progress = if (r.width > 0)
                         kotlin.math.abs(shift) / r.width else 0f
                     dragNav(activity, index, dragTarget, progress)
@@ -1033,9 +1198,7 @@ object IflyUi {
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (engaged) {
                         engaged = false
-                        val r = content()
-                        r?.animate()?.translationX(0f)?.setDuration(180)?.start()
-                        springNav(activity, index, dragTarget, 180)
+                        springBack(180)
                         dragTarget = -1
                     }
                     tracker?.recycle(); tracker = null
@@ -1054,7 +1217,6 @@ object IflyUi {
                     val width = r?.width ?: activity.resources.displayMetrics.widthPixels
                     val shift = r?.translationX ?: 0f
                     val progress = if (width > 0) kotlin.math.abs(shift) / width else 0f
-                    // fling 优先：速度够快按速度方向换页；否则看位移比例
                     val flingTarget = when {
                         vxDp <= -600f -> index + 1
                         vxDp >= 600f -> index - 1
@@ -1066,24 +1228,24 @@ object IflyUi {
                         else -> -1
                     }
                     if (target in 0..3) {
-                        // 2.2.9 老板视频实测：旧版出发页先滑空再切页，
-                        // 中间整屏只剩背景+底栏（露空/卡顿感）。改松手
-                        // 立即切页，目标页内容从剩余距离连续滑入，一段
-                        // 动画走完；出发页偏移在下次 onResume 时归零。
+                        // 2.2.10 松手：先截出发页新鲜快照（带当前滚动位置），
+                        // 目标页拿它做 overlay 双页并排滑完；时长按剩余距离/
+                        // 手指速度算，速度连续不顿挫，钳 160-340ms。
                         val effProgress = if ((target > index && shift < 0) ||
                             (target < index && shift > 0)) progress else 0f
+                        dropNeighbor()
+                        capturePage(activity, index)
+                        val remainDp = (1f - effProgress) * width /
+                            activity.resources.displayMetrics.density
+                        val speed = maxOf(kotlin.math.abs(vxDp), 900f)
+                        val duration = (remainDp / speed * 1000f).toLong().coerceIn(160L, 340L)
                         switching = true
-                        goPage(activity, index, target, maxOf(effProgress, 0.01f))
-                        // 目标页已盖住出发页，下一帧归零残留偏移防复用跳位
+                        goPage(activity, index, target, maxOf(effProgress, 0.01f), duration)
                         r?.post { r.translationX = 0f }
                         switching = false
                     } else {
                         val duration = (160 + progress * 200).toLong().coerceIn(160L, 280L)
-                        r?.animate()?.translationX(0f)?.setDuration(duration)
-                            ?.setInterpolator(navInterpolator())
-                            ?.withEndAction { r.translationX = 0f }
-                            ?.start()
-                        springNav(activity, index, dragTarget, duration)
+                        springBack(duration)
                     }
                     dragTarget = -1
                     return true
@@ -3199,7 +3361,7 @@ class IflyParticleFlowView(ctx: Context) : View(ctx) {
             if (!running) return
             level += (levelTarget - level) * 0.12f
             phase += 0.014f + level * 0.10f
-            invalidate()
+            if (!IflyUi.navBusy()) invalidate()
             postDelayed(this, 50)
         }
     }
@@ -3605,7 +3767,7 @@ class IflyWaveBarsView(ctx: Context) : View(ctx) {
             if (!running) return
             level += (levelTarget - level) * 0.12f
             phase += if (active) 0.045f + level * 0.16f else 0.012f
-            invalidate()
+            if (!IflyUi.navBusy()) invalidate()
             postDelayed(this, 50)
         }
     }
@@ -3696,7 +3858,7 @@ class IflyParticleGlobeView(ctx: Context) : View(ctx) {
             if (!running) return
             level += (levelTarget - level) * 0.12f
             phase += if (active) 0.020f + level * 0.06f else 0.006f
-            invalidate()
+            if (!IflyUi.navBusy()) invalidate()
             postDelayed(this, 50)
         }
     }
@@ -3837,7 +3999,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             lastTick = now
             if (particleFlow || spinGlow || pulseSpread)
                 phase += dt / 1000f * if (active) 0.55f else 0.22f
-            invalidate()
+            if (!IflyUi.navBusy()) invalidate() // 滑动中停绘防抢帧
             postDelayed(this, 33)
         }
     }
