@@ -1006,6 +1006,33 @@ class IflyShellActivity : ThemedActivity() {
         IflyUi.load(this)
         IflyUi.applyStatusBar(this)
         resumeCurrentPage()
+        checkAutoUpdateDue()
+    }
+
+    /** 2.2.13 老板实测自动更新开着（360分钟）不更新：后台 WorkManager
+     *  轮询在部分机型/省电下不触发。打开 App 时主动查到期订阅补更，
+     *  到期判断与调度器一致（上次成功+间隔）；失败重试间隔至少30分钟，
+     *  防每次回前台都重复拉。后台任务照常排程，双保险。 */
+    private fun checkAutoUpdateDue() {
+        Thread {
+            try {
+                io.nekohasekai.sagernet.group.SubscriptionScheduler.schedule()
+                val now = System.currentTimeMillis() / 1000
+                val prefs = getSharedPreferences("ifly_auto_sub", MODE_PRIVATE)
+                for (g in io.nekohasekai.sagernet.database.GroupRepo.all()) {
+                    val interval =
+                        io.nekohasekai.sagernet.group.SubscriptionScheduler.interval(g)
+                    if (interval <= 0) continue
+                    val due = if (g.subLastUpdate <= 0) 0 else g.subLastUpdate + interval
+                    if (due > now) continue
+                    val lastTry = prefs.getLong("try_" + g.id, 0L)
+                    if (now - lastTry < 1800) continue
+                    prefs.edit().putLong("try_" + g.id, now).apply()
+                    io.nekohasekai.sagernet.group.SubscriptionQueue
+                        .refreshGroup(g.id, false, false)
+                }
+            } catch (e: Throwable) { IflyUi.log("checkAutoUpdateDue", e) }
+        }.start()
     }
 
     override fun onPause() {
@@ -2896,6 +2923,7 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
                         val id = dao.insert(group)
                         io.nekohasekai.sagernet.database.GroupRepo.setCurrent(id)
                         io.nekohasekai.sagernet.group.SubscriptionQueue.refreshGroup(id, false)
+                        io.nekohasekai.sagernet.group.SubscriptionScheduler.schedule()
                         Toast.makeText(this, "已添加，正在拉取节点…", Toast.LENGTH_LONG).show()
                         renderTabs(); lastTrafficSig = ""; renderTraffic()
                         lastLatencySig = ""; renderNodes()
