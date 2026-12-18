@@ -1211,8 +1211,8 @@ class SstpLiteActivity(host: Activity) : IflyPage(host) {
                 exit == null -> "出口国家：未选择节点"
                 ec == "--" -> "出口国家：-- · ${exit.displayName()}"
                 state.connected || state.started ->
-                    "出口国家：${countryName(ec)} $ec · 随节点动态更新"
-                else -> "出口国家：${countryName(ec)} $ec · 连接后生效"
+                    "出口国家：${countryName(ec)} · 随节点动态更新"
+                else -> "出口国家：${countryName(ec)} · 连接后生效"
             })
         }
         if (mode == 0) {
@@ -1220,12 +1220,12 @@ class SstpLiteActivity(host: Activity) : IflyPage(host) {
             globeView.setRoute(
                 state.connected || state.started, true,
                 if (fc == "--") "前置" else "前置 $fc",
-                if (lc == "--") "出口" else "出口 $lc"
+                if (lc == "--") "未知" else countryName(lc)
             )
         } else {
             globeView.setRoute(
                 state.connected || state.started, false, "",
-                if (ec == "--") "出口" else "出口 $ec"
+                if (ec == "--") "未知" else countryName(ec)
             )
         }
     }
