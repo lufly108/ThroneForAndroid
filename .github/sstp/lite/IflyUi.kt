@@ -3875,6 +3875,19 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         typeface = Typeface.DEFAULT_BOLD
     }
     private var lastTick = 0L
+    // 2.2.12 A 地球自动放大（老板选定）：出口近（日韩港新等）地球放大到
+    // 东亚，起点/出口点距拉开、抛线变长；出口远（欧美）缩回全球原型点阵。
+    // zoomT 0=全球原型，1=放大窗口，切换时动画过渡不跳变。
+    private var zoomT = 0f
+    private var zoomTarget = 0f
+    private var winLon = 127f
+    private var winLat = 30f
+    private var winSpan = 72f
+    private var tgtLon = 127f
+    private var tgtLat = 30f
+    private var tgtSpan = 72f
+    private var routeInit = false
+    private var globeRadius = 0f
     private val ticker = object : Runnable {
         override fun run() {
             if (!running) return
@@ -3885,6 +3898,13 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             lastTick = now
             if (particleFlow || spinGlow || pulseSpread)
                 phase += dt / 1000f * if (active) 0.55f else 0.22f
+            // 放大/缩小动画：指数趋近，起步快收尾稳
+            val zk = 1f - kotlin.math.exp(-dt / 200f).toFloat()
+            zoomT += (zoomTarget - zoomT) * zk
+            if (kotlin.math.abs(zoomTarget - zoomT) < 0.002f) zoomT = zoomTarget
+            winLon += (tgtLon - winLon) * zk
+            winLat += (tgtLat - winLat) * zk
+            winSpan += (tgtSpan - winSpan) * zk
             if (!IflyUi.navBusy() && isShown) invalidate() // 滑动中停绘防抢帧
             postDelayed(this, 33)
         }
@@ -3897,7 +3917,39 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             chainMode = chain
             firstLabel = first
             secondLabel = second
+            updateZoomTarget()
             invalidate()
+        }
+    }
+
+    private fun knownPlace(label: String): FloatArray? =
+        PLACES[label.substringAfterLast(' ').trim().uppercase()]
+
+    /** 按整条链路的经纬范围定放大窗口；欧美等远出口回全球。 */
+    private fun updateZoomTarget() {
+        val exit = knownPlace(secondLabel)
+        val front = if (chainMode) knownPlace(firstLabel) else null
+        val pts = mutableListOf(START)
+        if (chainMode && front != null) pts.add(front)
+        if (exit != null) pts.add(exit)
+        val zoomable = exit != null && (!chainMode || front != null) &&
+            pts.all { it[0] in 60f..175f && it[1] in -48f..60f }
+        if (zoomable) {
+            val lonMin = pts.minOf { it[0] }; val lonMax = pts.maxOf { it[0] }
+            val latMin = pts.minOf { it[1] }; val latMax = pts.maxOf { it[1] }
+            val bboxLon = lonMax - lonMin; val bboxLat = latMax - latMin
+            tgtSpan = (maxOf(bboxLon, bboxLat) * 3.2f).coerceIn(64f, 115f)
+            // 中心略偏西，点组落在地球中右部，抛线有展开空间（对预览 A）
+            tgtLon = (lonMin + lonMax) / 2f - bboxLon * 0.18f
+            tgtLat = (latMin + latMax) / 2f
+            zoomTarget = 1f
+        } else {
+            zoomTarget = 0f
+        }
+        if (!routeInit) { // 首次打开直接到位，不从全球慢慢推近
+            routeInit = true
+            zoomT = zoomTarget
+            winLon = tgtLon; winLat = tgtLat; winSpan = tgtSpan
         }
     }
 
@@ -3959,6 +4011,64 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         private val landBits: ByteArray by lazy {
             android.util.Base64.decode(LAND_B64, android.util.Base64.DEFAULT)
         }
+        // 放大窗口用高清点阵：Natural Earth 50m 海岸线按 0.75 度采样
+        // （亚太区 经 55..180 / 纬 -55..65），全球视图仍用老板原型点阵。
+        private const val A_COLS = 167
+        private const val A_ROWS = 161
+        private const val A_LON0 = 55f
+        private const val A_LAT1 = 65f
+        private const val A_STEP = 0.75f
+        private val ASIA_B64 =
+            "///////////////////////////////////////////////////////H///////////////////////////n////////////" +
+            "///////////////+///////////////////////f/x/4/////////////////////4fj/wD8/////////////////////wD+" +
+            "GQD+//////////////////9/P4ADAAD//////////////////x8ABvAEAID//////////////////wMAADwAAMD/////////" +
+            "/////////wAAwD8AAOD/////////////////HwAA8B8AAPD/////////////////AwAA+AcAAPj///////////////9/AAAA" +
+            "/IMAAPz/////////////////AAAAfgAAAP7/////////////////RgAAHwAAAP//////////////////NwCAAwAggP//////" +
+            "////////////HwCAAQAAwP//////////////////CQBAAAAA4P//////////////////DAAQAAAA8P////////////////9/" +
+            "BgAAAAAA+P////////////////8fBQAAAAAA/P////////////////+PAAAAAAAA/v////////////////8DAAAAAAAA////" +
+            "//////////////8wAAAAAACA/////////////////z8oAAAAAADA/////////////////w8ACAAAAADg////////////////" +
+            "/wMGAQAAAADw/////////////////wA/AAAAAAD4////////////////O6APAAAAAAD8////////////////AKAAAAAAAAD+" +
+            "//////////////8fAAgAAAAAAAD///////////////8PAAwAAAAAAID/////////////f/4DAAYAAAAAAMD/////////////" +
+            "j3EAAAMAAAAAAOD/////////////AXgAwAEAAAAAAPD/////////////A3wAaAAAAAAAAPj/////////////PXgAOAAAAAAA" +
+            "APz/////////////AzyAHwAAAAAAAP7/////////////AB7ADwAAAAAAAP////////////8/AIPfAQAAAAAAgP//////////" +
+            "//9/AGQNAAAAAAAAwP////////////8/AFwAAAAAAAAA4P////////////8fAA4AAAAAAAAA8P////////////8fAAYAAAAA" +
+            "AAAA+P////////////8PAAAAAAAAAAAA/P////////////8DAAAAAAAAAAAA/v////////////8HAAAAAAAAAAAA////////" +
+            "//////8BAAAAAAAAAACA//////////////8ABAAAAAAAAADA/////////////z8AAAAAAAAAAABg/////////////w8AAAAA" +
+            "AAAAAACA/////////////wcAAAAAAAAAAAAQePj//////////wEAAAAAAAAAAAAcAPj/////////fwwAAAAAAAAAAAAeAPj/" +
+            "////////HwMAAAAAAAAAAAA/APj///////+/hwEAAAAAAAAAAIA/ALz//3f+//8/AAAAAAAAAAAAAMAPANz//wH//x8DAAAA" +
+            "AAAAAAAAAOADAOT//4D//wMAAAAAAAAAAAAAAPAAAPD/PwD//0EAAAAAAAAAAAAAAHgAAPj/B4D/fzgAAAAAAAAAAAAAABwA" +
+            "APz/A4D/PwwABAAAAAAAAAAAAAIAAPx/AMD/PwAABgAAAAAAAAAAAAAAAP4fAOD+PwAAAwAAAAAAAAAAAAAAAP8DADD/PwCA" +
+            "AQAAAAAAAAAAAAAAAP8AAAD/PwBgAAAAAAAAAAAAAAAAgH8AAID/PwAgAAAAAAAAAAAAAAAAgD8AAMD/HwBwAAAAAAAAAAAA" +
+            "AAAAwB8AAED+DwAIAAAAAAAAAAAAAAAA4A8AACD+BwCkAAAAAAAAAAAAAAAA4AcAABj+AwAAAAAAAAAAAAAAAAAA8AMAAAz+" +
+            "AEA0AAAAAAAAAAAAAAAA8AAAAAAMAAAEAAAAAAAAAAAAAAAAOAEAAAUGAAAQAAAAAAAAAAAAAAAAjAAAgAEAAAAYAAAAAAAA" +
+            "AAAAAAAA4AAAgAEAAMAPAAAAAAAAAAAAAAAAYAAAgAAAQAAHAAAAAAAAAAAAAAAAMAAAgAEAMIABAAAAAAAAAAAAAAAAAAAA" +
+            "wAEAGIAAAAAAAAAAAAAAAAAAAADA4wEAPwAAAAAAAAAAAAAAAAAAAADA8QDABwAAAAAAAAAAAAAAAAAAAACAcwDwAwAAAAAA" +
+            "AAAAAAAAAAAAAADAOwD+AQAAAAAAAAAAAAAAAAAAAADAN4D/AAAAAAAAAAAAAAAAAAAAAADAB/D/CDEAAAAAAAAAAAAAAAAA" +
+            "AADgB/w/fhgAAAAAAAAAAAAAAAAAAADoA/wfAAQAAAAAAAAAAAAAAAAAAADgA/zHDuATAAAAAAAAAAAAAAAAAADwC/7hEcB5" +
+            "AAAAAAAAAAAAAAAAAADwB//xAID4ASAAAAAAAAAAAAAAAADwA3ZYsOP+A0AAAAAAAAAAAAAAAADwABBoAJD/DwAAAAAAAAAA" +
+            "AAAAAABwAAA0AAD/DxAAAAAAAAAAAAAAAAAwAAADABD+D4wAAAAAAAAAAAAAAADgAAAAAAj+H4EAAAAAAAAAAAAAAADgXwAA" +
+            "AAD/BwABAAAAAAAAAAAAAABAfwBAAEC/BwAAAAAAAAAAAAAAAAAAYHthAAAPB4AIAAAAAAAAAAAAAAAAAAAEAAAEFwAAAAAA" +
+            "AAAAAAAAAAAAAAgBAAAAFwAAAAAAAAAAAAAAAAAAAEAAAAAAAACEAAAAAAAAAAAAAAAAAACABIAAAEAAAAAAAAAAAAAAAAAA" +
+            "AAAAf2AAAAAAAAAAAAAAAAAAAAAAAADgHzAAAAAAAAAAAAAAAAAAAAAAAAD4BzgAAAAgAAAAAAAAAAAAAAAAAOD8AzwAAAAA" +
+            "AAAAAAAAAAAAAAAAAPj/AT4AAAAEAAAAAAAAAAAAAAAAAP7/Ax8AAAAAAAAAAAAAAAAAAAAAgP//xw8AAAAEAAMAAAAAAAAA" +
+            "AAAA8P//5w8AAAAAQAAAAAAAAAAAAAAA+P///wcAAAAAIAAAAAAAAAAAAAAA/v///wMAAAAAAAAAAAAAAAAAAACA/////wcA" +
+            "AAAAAAAAAAAAAAAAAAD8/////wcAAAEAQAAAAAAAAAAAAID//////wcAAAEAAAAAAAAAAAAAAPD//////wcAAAIAAAAAAAAA" +
+            "AAAAAPz//////wcAAAAAAAAAAAAAAAAAAP7//////wMAAAAAAAAAAAAAAAAAgP///////wcAAAAAAAAAAAAAAAAAgP//////" +
+            "/w8AAAAAAAAAAAAAAAAA4P///////wMAAAAAAAAAAAAAAAAA8P///////wEAAAAAAAAAAAAAAAAA8P///////wAAAAAAAAAA" +
+            "AAAAAAAA+P///////wAAAAAAAAAAAAAAAAAA+P//////fwAAAAAAAAAAAAAAAAAA/P//////PwAAAAAAAAAAAAAAAAAA/P//" +
+            "////DwAAAAAAAAAAAAAAAAAA/v//////BwAAAAAAAAAAAAAAAAAA///D////AwAAAAAAAAAAAAAAAACA/x8A////AAAAAAAA" +
+            "AAAAAAAAAADA/wMA9/8/AAAAAAAAAAAAAAAAAADwBwCA+f8fAAAAAAAAAAAAAAAAAADgAAAA+v8HAAAAAAAAAAAAAAAAAAAA" +
+            "AAAA+v8DAAAAAwAAAAAAAAAAAAAAAAAA/P8AAAAAAAAAAAAAAAAAAAAAAAAA/H8AAAAAAwAAAAAAAAAAAAAAAAAA/j8AAACA" +
+            "CQAAAAAAAAAAAAAAAAAAmAEAAADABwAAAAAAAAAAAAAAAAAAAAAAAADwAAAAAAAAAAAAAAAAAAAAAAEAAABgAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAfAAAAMABAAAAAAAAAAAAAAAAAAAAPAAAAOAAAAAAAAAAAAAAAAAAAAAADgAA" +
+            "ADgAAAAAAAAAAAAAAAAAAAAAAAAAAB8AAAAAAAAAAAAAAAAAAAAAAAAA4AEAAAAAAAAAAAAAAAAAAAAAAAAA+AAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        private val asiaBits: ByteArray by lazy {
+            android.util.Base64.decode(ASIA_B64, android.util.Base64.DEFAULT)
+        }
         // 起点上海；各地区代表城市经纬度（标记定位用）
         private val START = floatArrayOf(121.47f, 31.23f)
         private val PLACES = mapOf(
@@ -3991,6 +4101,20 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         val x = left + (rel / 360f * mapW).coerceIn(0f, mapW)
         val y = top + ((LAT_TOP - lonLat[1]) / LAT_SPAN * mapH).coerceIn(0f, mapH)
         return floatArrayOf(x, y)
+    }
+
+    /** 全球投影与放大窗口投影按 zoomT 混合，标记随放大动画一起移动。 */
+    private fun projectBlended(lonLat: FloatArray, left: Float, top: Float,
+                               mapW: Float, mapH: Float,
+                               cx: Float, cy: Float, radius: Float): FloatArray {
+        val g = project(lonLat, left, top, mapW, mapH)
+        if (zoomT <= 0.001f) return g
+        val ppd = radius * 2f / winSpan
+        val zx = cx + (lonLat[0] - winLon) * ppd
+        val zy = cy - (lonLat[1] - winLat) * ppd
+        return floatArrayOf(
+            g[0] + (zx - g[0]) * zoomT,
+            g[1] + (zy - g[1]) * zoomT)
     }
 
     private fun drawPulseRings(canvas: Canvas, x: Float, y: Float) {
@@ -4094,7 +4218,10 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         // 控制点抬到两点中点上方，弧高随距离，近距离小弧不夸张
         val dist = kotlin.math.hypot(x1 - x0, y1 - y0)
         val cx = (x0 + x1) / 2f
-        val cy = minOf(y0, y1) - dist * 0.28f - 8f * density
+        // 放大后抛线抬高拉长（对老板参考图的高抛线），全球视图保持小弧
+        val arcH = maxOf(dist * (0.28f + 0.57f * zoomT), globeRadius * 0.22f * zoomT)
+            .coerceAtMost(globeRadius * (0.5f + 0.22f * zoomT))
+        val cy = minOf(y0, y1) - arcH - 8f * density * (1f - zoomT)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f * density
         paint.color = C_ORANGE
@@ -4145,6 +4272,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         val cx = mapW / 2f
         val cy = mapH / 2f
         val radius = minOf(mapW, mapH) * 0.485f
+        globeRadius = radius
         paint.style = Paint.Style.FILL
         paint.color = C_SEA
         paint.alpha = 255
@@ -4223,25 +4351,60 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         // 2.2.8 点阵动态：一道亮波从左向右扫过大陆（老板说点阵没动态），
         // 旧版逐点随机闪烁幅度太小且被 alpha 上限吃掉，看着静止。
         paint.color = C_CYAN
-        var i = 0
-        while (i < dotCache.size) {
-            val colF = dotCache[i + 2]
-            val wave = if (spinGlow) {
-                val d = kotlin.math.abs(((colF / COLS - phase * 0.14f) % 1f + 1f) % 1f - 0.5f)
-                kotlin.math.exp(-d * d * 42f).toFloat()
-            } else 0.35f
-            paint.alpha = ((if (active) 118 else 92) + 137 * wave).toInt().coerceIn(0, 255)
-            canvas.drawCircle(dotCache[i], dotCache[i + 1],
-                dotR * (0.82f + 0.45f * wave), paint)
-            i += 3
+        if (zoomT < 0.98f) {
+            var i = 0
+            while (i < dotCache.size) {
+                val colF = dotCache[i + 2]
+                val wave = if (spinGlow) {
+                    val d = kotlin.math.abs(((colF / COLS - phase * 0.14f) % 1f + 1f) % 1f - 0.5f)
+                    kotlin.math.exp(-d * d * 42f).toFloat()
+                } else 0.35f
+                paint.alpha = (((if (active) 118 else 92) + 137 * wave) *
+                    (1f - zoomT)).toInt().coerceIn(0, 255)
+                canvas.drawCircle(dotCache[i], dotCache[i + 1],
+                    dotR * (0.82f + 0.45f * wave), paint)
+                i += 3
+            }
+        }
+        // 放大窗口高清点阵：只画窗口内的点，亮波动态与全球一致
+        if (zoomT > 0.02f) {
+            val ppd = radius * 2f / winSpan
+            val aDotR = maxOf(1.4f, A_STEP * ppd * 0.30f)
+            val colFrom = (((winLon - winSpan / 2f) - A_LON0) / A_STEP).toInt()
+                .coerceIn(0, A_COLS - 1)
+            val colTo = (((winLon + winSpan / 2f) - A_LON0) / A_STEP).toInt() + 1
+                .coerceIn(0, A_COLS - 1)
+            val rowFrom = ((A_LAT1 - (winLat + winSpan / 2f)) / A_STEP).toInt()
+                .coerceIn(0, A_ROWS - 1)
+            val rowTo = ((A_LAT1 - (winLat - winSpan / 2f)) / A_STEP).toInt() + 1
+                .coerceIn(0, A_ROWS - 1)
+            for (row in rowFrom..rowTo) {
+                val lat = A_LAT1 - row * A_STEP
+                val y = cy - (lat - winLat) * ppd
+                for (col in colFrom..colTo) {
+                    val idx = row * A_COLS + col
+                    if (idx / 8 >= asiaBits.size) continue
+                    if ((asiaBits[idx / 8].toInt() shr (idx % 8)) and 1 != 1) continue
+                    val lon = A_LON0 + col * A_STEP
+                    val x = cx + (lon - winLon) * ppd
+                    val wave = if (spinGlow) {
+                        val frac = (lon - (winLon - winSpan / 2f)) / winSpan
+                        val d = kotlin.math.abs(((frac - phase * 0.14f) % 1f + 1f) % 1f - 0.5f)
+                        kotlin.math.exp(-d * d * 42f).toFloat()
+                    } else 0.35f
+                    paint.alpha = (((if (active) 118 else 92) + 137 * wave) *
+                        zoomT).toInt().coerceIn(0, 255)
+                    canvas.drawCircle(x, y, aDotR * (0.82f + 0.45f * wave), paint)
+                }
+            }
         }
         paint.alpha = 255
         canvas.restoreToCount(save)
 
-        val o = project(START, mapLeft, mapTop, mapRectW, mapRectH)
+        val o = projectBlended(START, mapLeft, mapTop, mapRectW, mapRectH, cx, cy, radius)
         if (chainMode) {
-            val f = project(placeOf(firstLabel), mapLeft, mapTop, mapRectW, mapRectH)
-            val l = project(placeOf(secondLabel), mapLeft, mapTop, mapRectW, mapRectH)
+            val f = projectBlended(placeOf(firstLabel), mapLeft, mapTop, mapRectW, mapRectH, cx, cy, radius)
+            val l = projectBlended(placeOf(secondLabel), mapLeft, mapTop, mapRectW, mapRectH, cx, cy, radius)
             drawRouteArc(canvas, o[0], o[1], f[0], f[1], 0f)
             drawRouteArc(canvas, f[0], f[1], l[0], l[1], 0.5f)
             drawPulseRings(canvas, o[0], o[1])
@@ -4254,7 +4417,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
                 Triple(f[0], f[1], firstLabel),
                 Triple(l[0], l[1], secondLabel)))
         } else {
-            val n = project(placeOf(secondLabel), mapLeft, mapTop, mapRectW, mapRectH)
+            val n = projectBlended(placeOf(secondLabel), mapLeft, mapTop, mapRectW, mapRectH, cx, cy, radius)
             drawRouteArc(canvas, o[0], o[1], n[0], n[1], 0f)
             drawPulseRings(canvas, o[0], o[1])
             drawPulseRings(canvas, n[0], n[1])
