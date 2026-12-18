@@ -1362,7 +1362,7 @@ class SstpLiteActivity : ThemedActivity() {
             )
         }
         globeHead.addView(TextView(this).apply {
-            text = "动态世界地图"
+            text = "动态地球"
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(android.graphics.Color.WHITE)
@@ -1386,7 +1386,7 @@ class SstpLiteActivity : ThemedActivity() {
         globeHead.addView(statusChip)
         globeCard.addView(globeHead)
         globeView = IflyGlobePageView(this).apply {
-            contentDescription = "动态世界地图链路"
+            contentDescription = "动态地球链路"
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
@@ -1412,15 +1412,17 @@ class SstpLiteActivity : ThemedActivity() {
         dynHead.addView(IflyUi.title(this, "动态效果").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        dynCount = IflyUi.chip(this, "已开启 2/2").apply {
+        dynCount = IflyUi.chip(this, "已开启 3/3").apply {
             setTextColor(IflyUi.BLUE); typeface = Typeface.DEFAULT_BOLD
         }
         dynHead.addView(dynCount)
         dynCard.addView(dynHead)
         val dynPrefs = IflyChain.prefs(this)
         fun paintDynCount() {
-            val n = (if (globeView.particleFlow) 1 else 0) + (if (globeView.spinGlow) 1 else 0)
-            IflyUi.setTextIfChanged(dynCount, "已开启 $n/2")
+            val n = (if (globeView.particleFlow) 1 else 0) +
+                (if (globeView.spinGlow) 1 else 0) +
+                (if (globeView.pulseSpread) 1 else 0)
+            IflyUi.setTextIfChanged(dynCount, "已开启 $n/3")
         }
         fun dynRow(title: String, sub: String, key: String,
                    apply: (Boolean) -> Unit): LinearLayout =
@@ -1463,6 +1465,9 @@ class SstpLiteActivity : ThemedActivity() {
         })
         dynCard.addView(dynRow("地球自转 + 呼吸光晕", "地图缓缓流动，节点呼吸发光", "globe_spin") {
             globeView.spinGlow = it
+        })
+        dynCard.addView(dynRow("脉冲扩散", "起点、出口一圈圈往外扩", "globe_pulse") {
+            globeView.pulseSpread = it
         })
         paintDynCount()
         // 2.2.6 老板：删除「关闭可省电」那一行

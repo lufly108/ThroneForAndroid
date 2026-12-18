@@ -3725,17 +3725,17 @@ class IflyParticleGlobeView(ctx: Context) : View(ctx) {
 }
 
 /**
- * 2.2.6 世界地图（老板原型定版）：平面世界地图替代圆地球，
- * 大陆点阵由 Natural Earth 真实海岸线按经纬度采样（160x64 点阵，
- * 经度窗 -30..330，亚洲居中、美洲在右，与定版预览一致），
- * 不是手描椭圆。橙色粒子沿起点->前置->出口流动，标记按真实
- * 经纬度定位；Energy 单节点时起点->出口。未连接慢呼吸，连接后加速。
+ * 2.2.7 老板定版：直接搬老板世界地图原型像素采样成点阵（88x44，
+ * 不重画、不拉伸），等比例镶嵌进 B 版正圆地球。橙色粒子沿
+ * 起点->前置->出口流动，脉冲扩散为第三组动态效果。
  */
 class IflyGlobePageView(ctx: Context) : View(ctx) {
-    // 两组动态效果开关（老板定版预览）：粒子流动 / 微光+呼吸光晕
+    // 三组动态效果开关：粒子流动 / 地球自转+呼吸光晕 / 脉冲扩散
     var particleFlow = true
         set(v) { field = v; invalidate() }
     var spinGlow = true
+        set(v) { field = v; invalidate() }
+    var pulseSpread = true
         set(v) { field = v; invalidate() }
     private var active = false
     private var chainMode = true
@@ -3751,7 +3751,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
     private val ticker = object : Runnable {
         override fun run() {
             if (!running) return
-            if (particleFlow || spinGlow) phase += if (active) 0.020f else 0.007f
+            if (particleFlow || spinGlow || pulseSpread) phase += if (active) 0.020f else 0.007f
             invalidate()
             postDelayed(this, 50)
         }
@@ -3770,10 +3770,10 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = View.getDefaultSize(suggestedMinimumWidth, widthMeasureSpec)
-        // 平面地图宽高比约 1.65:1，比圆地球矮，动态卡完整露出不露边
+        // B 版正圆地球高卡（老板定版预览），不拉长不变形
         val desiredHeight = if (width > 0) {
-            minOf((width * 0.62f).toInt(), IflyUi.dp(context, 300))
-        } else IflyUi.dp(context, 220)
+            minOf((width * 0.94f).toInt(), IflyUi.dp(context, 380))
+        } else IflyUi.dp(context, 320)
         setMeasuredDimension(
             View.resolveSize(width, widthMeasureSpec),
             View.resolveSize(desiredHeight, heightMeasureSpec)
@@ -3792,31 +3792,20 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
     }
 
     companion object {
-        private const val COLS = 160
-        private const val ROWS = 64
+        private const val COLS = 88
+        private const val ROWS = 44
         private const val LON_START = -30f
-        private const val LAT_TOP = 78f
-        private const val STEP = 2.25f
-        // Natural Earth 海岸线采样点阵（行优先位图，base64）
+        private const val LAT_TOP = 82f
+        private const val LAT_SPAN = 146f
+        // 老板世界地图原型像素逐格采样点阵（行优先位图，base64）
         private val LAND_B64 =
-            "HwCwAAAAAAQAAAAAAAAAEATn//8fAAAAAAeA/wE4AAAAAABsIwD4/x8AAABAAPz/JzAAAAAAgEPeBOD/DwAAAGDw//9//wFg" +
-            "AAGAfNg/wP8DAMA/ALb//////z3g//+7MPOA/wAA8P/4v////////8P/////4cN/cAB43/////////8f8f/////5gQ8AAL//" +
-            "////////vw/w////H4wABwAAP/n///////9HAuCP//8PeAAAAAgY/v//////DzAAAAP8/x/wAwAAEIL///////8DOAAAAPj/" +
-            "//gHAAA0/////////x8YAAAA8P//+R8AALD/////////LwAAAADg////HwAA8P////////8PAAAAAMD//38xAADg/7fv////" +
-            "/ycAAAAAgP///wMAAODnh/f/////IwAAAACA//9/AQAAfNgj5/////8QAAAAAID//z8AAAA8gPzP////dxAAAAAAgP//HwAA" +
-            "AByY/M////9PCAAAAACA//8PAAAA+AfT/////0cOAAAAAAD//w8AAAD8B+D/////jwAAAAAAAPz/BwAAAPy///////8PAAAA" +
-            "AAAA9P8DAAAA/v/v5////w8AAAAAAAD4BwIAAID//9+P////BwAAAAAAAOAHCgAAgP//v3/w//8LAAAAAAAAwAMAAADA//+/" +
-            "/+Cf/wAAAAAAAACAAwQAAID//z9/wI9fAAAAAAAAAIBHYAAAgP//fz7ABx8IAAAAAAAAAH4AAADA////DoABPggAAAAAAAAA" +
-            "4AEAAMD///8DgAE4AAAAAAAAAACAAQAAgP///w0AATAQAAAAAAAAAADxBgAA////DwACAjAAAAAAAAAAAPoHAAA+//8PAAAE" +
-            "IgAAAAAAAAAA+A8AAAD8/wcAAAoDAAAAAAAAAADwfwAAAPz/AwAAxAMAAAAAAAAAAPj/AAAA/P8BAADMEwEAAAAAAAAA/P8B" +
-            "AAD8/wAAAJiDHgAAAAAAAAD8/w8AAPh/AAAAEBB4AQAAAAAAAPz/PwAA8H8AAADgAHgAAAAAAAAA/P8/AADw/wAAAAAAgAAA" +
-            "AAAAAAD4/z8AAPD/AAAAAAAGAAAAAAAAAPD/HwAA+P8IAAAAwCMAAAAAAAAA8P8fAAD4fwwAAADwZwAgAAAAAADg/w8AAPg/" +
-            "DgAAAPB/AAAAAAAAAID/DwAA8B8GAAAA/v8AAAAAAAAAgP8PAADwPwYAAAD//wEAAAAAAACA/wMAAPAPAAAAAP7/AwAAAAAA" +
-            "AMD/AAAA4A8AAAAA/v8DAAAAAAAAwP8AAADgDwAAAAD+/wMAAAAAAADA/wAAAMAHAAAAAD7+AwAAAAAAAMB/AAAAQAAAAAAA" +
-            "BvgBAAAAAAAAwC8AAAAAAAAAAAAA8AEIAAAAAADgHwAAAAAAAAAAAAAAABgAAAAAAOADAAAAAAAAAAAAAMAADAAAAAAA4AEA" +
-            "AAAAAAAAAAAAAAAGAAAAAADgAQAAAAAAAAAAAAAAAAMAAAAAAOAAAAAAAAAAAAAAAAAAAAAAAAAA8AEAAAAAAAAAAAAAAAAA" +
-            "AAAAAABwAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAwAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
-            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAA="
+            "ABAwAAAAAAAAAAAAPB4YAAAAAPBTAAAYADAAAAAA/P//AAA4/AAAAED///8EAEz/8AAAeH7/PwB87v93AAD4f/5/HPz///9j" +
+            "DPx/8D8A/////z/+///wP0D///////////EfYP////9////f8w/w/////w/////zceD///+PAe7/43FwwP///58Bg//jYQDw" +
+            "////nwAA/+8DAPD///8fAAD//wcA9P3//wkAAP7/BwD8////DQAA/v8HAPz//38HAAD+/wEA/P//fwAAAP4/AAD+//k/AAAA" +
+            "/h8AAPz/OAcAAAD8DwAA+P8QZwAAAPwFAADAfzBnAAAAeAQAAMAfAHMAAADwHQAAwB8AfwAAAOAzAADAHwD+AQAAAAMAAMA/" +
+            "AL4PAAAAfgAAwDcA4AcAAAD8AQDAFwDgAwAAAP4DAMADAPwDAAAA/gcAgAEA/AcAAAD+HwAAAAD8BwAAAP4fAAAAAPwHAAAA" +
+            "/B8AAAAAgAcAAAD4DwAAAAAAgwAAAPgHAAAAAADBAAAA/AMAAAAAAGAAAAD8AQAAAAAAIAAAAPwAAAAAAAAAAAAAPgAAAAAA" +
+            "AAAAAAAeAAAAAAAAAAAAAAYAAAAAAAAAAAAABgAAAAAAAAAAAAADAAAAAAAAAAAAAAYAAA=="
         private val landBits: ByteArray by lazy {
             android.util.Base64.decode(LAND_B64, android.util.Base64.DEFAULT)
         }
@@ -3844,13 +3833,28 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         return (landBits[i / 8].toInt() shr (i % 8)) and 1 == 1
     }
 
-    /** 经纬度 -> 地图内像素坐标（与点阵同一投影窗）。 */
-    private fun project(lonLat: FloatArray, mapW: Float, mapH: Float): FloatArray {
+    /** 经纬度 -> 原型地图矩形内像素坐标。 */
+    private fun project(lonLat: FloatArray, left: Float, top: Float,
+                        mapW: Float, mapH: Float): FloatArray {
         var rel = (lonLat[0] - LON_START) % 360f
         if (rel < 0) rel += 360f
-        val x = (rel / 360f * mapW).coerceIn(0f, mapW)
-        val y = (LAT_TOP - lonLat[1]) / (STEP * ROWS) * mapH
-        return floatArrayOf(x, y.coerceIn(0f, mapH))
+        val x = left + (rel / 360f * mapW).coerceIn(0f, mapW)
+        val y = top + ((LAT_TOP - lonLat[1]) / LAT_SPAN * mapH).coerceIn(0f, mapH)
+        return floatArrayOf(x, y)
+    }
+
+    private fun drawPulseRings(canvas: Canvas, x: Float, y: Float) {
+        if (!pulseSpread) return
+        val density = resources.displayMetrics.density
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.parseColor("#FB923C")
+        for (k in 0 until 3) {
+            val t = (phase * 0.55f + k / 3f) % 1f
+            paint.strokeWidth = (2.2f - 1.2f * t) * density
+            paint.alpha = ((1f - t) * if (active) 190 else 120).toInt().coerceIn(0, 255)
+            canvas.drawCircle(x, y, (8f + 30f * t) * density, paint)
+        }
+        paint.alpha = 255
     }
 
     private fun placeOf(label: String): FloatArray {
@@ -3939,25 +3943,46 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         val mapW = width.toFloat()
         val mapH = height.toFloat()
 
-        // 经纬网格（低透明，衬托地图不抢戏）
+        // B 版正圆地球：深海球面 + 经纬线，圆形裁剪
+        val cx = mapW / 2f
+        val cy = mapH / 2f
+        val radius = minOf(mapW, mapH) * 0.485f
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor("#0E2C40")
+        paint.alpha = 255
+        canvas.drawCircle(cx, cy, radius, paint)
+        val save = canvas.save()
+        val clip = android.graphics.Path().apply {
+            addCircle(cx, cy, radius, android.graphics.Path.Direction.CW)
+        }
+        canvas.clipPath(clip)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f * density
         paint.color = Color.parseColor("#67E8F9")
-        paint.alpha = 26
-        for (i in 1 until 12) {
-            val x = mapW * i / 12f
-            canvas.drawLine(x, 0f, x, mapH, paint)
+        paint.alpha = 42
+        val spin = if (spinGlow) (phase * 0.08f) % 1f else 0f
+        for (i in -3..3) {
+            val rx = radius * kotlin.math.abs(kotlin.math.cos((i / 4f + spin) * Math.PI)).toFloat()
+                .coerceAtLeast(radius * 0.08f)
+            canvas.drawOval(cx - rx, cy - radius, cx + rx, cy + radius, paint)
         }
-        for (i in 1 until 6) {
-            val y = mapH * i / 6f
-            canvas.drawLine(0f, y, mapW, y, paint)
+        for (i in -2..2) {
+            val ry = radius * kotlin.math.cos(i * Math.PI / 6.0).toFloat()
+            val yy = cy + radius * kotlin.math.sin(i * Math.PI / 6.0).toFloat()
+            canvas.drawOval(cx - ry, yy - radius * 0.16f, cx + ry, yy + radius * 0.16f, paint)
         }
+        paint.alpha = 110
+        canvas.drawCircle(cx, cy, radius, paint)
 
-        // 青色粒子大陆（真实海岸线点阵，微光闪烁随呼吸光晕开关）
+        // 原型点阵等比例镶嵌：地图宽约地球直径 98%，高按原型 1.95:1
+        val mapRectW = radius * 2f * 0.98f
+        val mapRectH = mapRectW / 1.95f
+        val mapLeft = cx - mapRectW / 2f
+        val mapTop = cy - mapRectH / 2f
         paint.style = Paint.Style.FILL
-        val cellW = mapW / COLS
-        val cellH = mapH / ROWS
-        val dotR = minOf(cellW, cellH) * 0.34f
+        val cellW = mapRectW / COLS
+        val cellH = mapRectH / ROWS
+        val dotR = minOf(cellW, cellH) * 0.36f
         var idx = 0
         for (row in 0 until ROWS) {
             for (col in 0 until COLS) {
@@ -3965,20 +3990,24 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
                 val tw = if (spinGlow) 0.55f + 0.45f *
                     kotlin.math.sin(phase * 3f + idx * 1.37f).toFloat() else 0.7f
                 paint.color = Color.parseColor("#67E8F9")
-                paint.alpha = ((if (active) 145 else 102) + 92 * tw).toInt().coerceIn(0, 255)
+                paint.alpha = ((if (active) 150 else 108) + 88 * tw).toInt().coerceIn(0, 255)
                 canvas.drawCircle(
-                    (col + 0.5f) * cellW, (row + 0.5f) * cellH, dotR, paint)
+                    mapLeft + (col + 0.5f) * cellW,
+                    mapTop + (row + 0.5f) * cellH, dotR, paint)
                 idx++
             }
         }
         paint.alpha = 255
+        canvas.restoreToCount(save)
 
-        val o = project(START, mapW, mapH)
+        val o = project(START, mapLeft, mapTop, mapRectW, mapRectH)
         if (chainMode) {
-            val f = project(placeOf(firstLabel), mapW, mapH)
-            val l = project(placeOf(secondLabel), mapW, mapH)
+            val f = project(placeOf(firstLabel), mapLeft, mapTop, mapRectW, mapRectH)
+            val l = project(placeOf(secondLabel), mapLeft, mapTop, mapRectW, mapRectH)
             drawRouteArc(canvas, o[0], o[1], f[0], f[1], 0f)
             drawRouteArc(canvas, f[0], f[1], l[0], l[1], 0.5f)
+            drawPulseRings(canvas, o[0], o[1])
+            drawPulseRings(canvas, l[0], l[1])
             drawPoint(canvas, o[0], o[1], "#F59E0B")
             drawPoint(canvas, f[0], f[1], "#F59E0B")
             drawPoint(canvas, l[0], l[1], "#F59E0B")
@@ -3986,8 +4015,10 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
             drawLabel(canvas, f[0], f[1], firstLabel, true)
             drawLabel(canvas, l[0], l[1], secondLabel, false)
         } else {
-            val n = project(placeOf(secondLabel), mapW, mapH)
+            val n = project(placeOf(secondLabel), mapLeft, mapTop, mapRectW, mapRectH)
             drawRouteArc(canvas, o[0], o[1], n[0], n[1], 0f)
+            drawPulseRings(canvas, o[0], o[1])
+            drawPulseRings(canvas, n[0], n[1])
             drawPoint(canvas, o[0], o[1], "#F59E0B")
             drawPoint(canvas, n[0], n[1], "#F59E0B")
             drawLabel(canvas, o[0], o[1], "起点", false)
