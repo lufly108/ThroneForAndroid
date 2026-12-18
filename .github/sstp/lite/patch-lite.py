@@ -549,22 +549,6 @@ patch(
     "IflyDisclaimerActivity",
 )
 
-# 2.1.40 更换背景图二级页 Activity
-patch(
-    "app/src/main/AndroidManifest.xml",
-    """        <activity
-            android:name="io.nekohasekai.sagernet.ui.IflyDisclaimerActivity"
-            android:configChanges="uiMode"
-            android:label="免责声明" />
-""",
-    """        <activity
-            android:name="io.nekohasekai.sagernet.ui.IflyBackgroundActivity"
-            android:configChanges="uiMode"
-            android:label="更换背景图" />
-""",
-    "IflyBackgroundActivity",
-)
-
 # 子页工具栏：汉堡图标（抽屉已锁、点了没用）改返回箭头，点击走逐页返回
 _replace(
     "app/src/main/java/io/nekohasekai/sagernet/ui/ToolbarFragment.kt",
@@ -851,16 +835,3 @@ def _notif_stone():
                                  "R.drawable.ic_energy_stone"))
         print(f"[patch] {rel} 通知/磁贴图标 -> Energy 石")
 _notif_stone()
-
-
-# --- 2.1.39 背景图资源（老板定版预览 A 深海/B 禅石/C 极光）---
-def _backgrounds():
-    import shutil
-    dst_dir = pathlib.Path("app/src/main/res/drawable-nodpi")
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("energy_bg_a.jpg", "energy_bg_b.jpg", "energy_bg_c.jpg"):
-        src = pathlib.Path(".github/sstp/lite") / name
-        assert src.exists(), f"{name} 缺失"
-        shutil.copy(src, dst_dir / name)
-    print("[patch] 背景图 A/B/C 已落 drawable-nodpi")
-_backgrounds()

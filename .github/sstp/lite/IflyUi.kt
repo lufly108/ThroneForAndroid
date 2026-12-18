@@ -53,15 +53,6 @@ object IflyUi {
     var GRAD_B = Color.parseColor(THEMES[0].gradB)
 
     fun load(ctx: Context) {
-        // 2.1.39 A 深海背景默认（老板定版预览）：首次升级默认 A 深海 +
-        // 深空黑主题配深海底（标题/卡片可读），之后老板在工具页/仪表盘改的不再覆盖
-        try {
-            val prefs0 = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
-            if (!prefs0.getBoolean("bg_v39", false)) {
-                prefs0.edit().putString("bg_mode", "a").putInt("theme", THEMES.lastIndex)
-                    .putBoolean("bg_v39", true).apply()
-            }
-        } catch (e: Throwable) { log("bgV39", e) }
         val i = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
             .getInt("theme", 0).coerceIn(THEMES.indices)
         val t = THEMES[i]
@@ -274,76 +265,19 @@ object IflyUi {
         cornerRadius = dp(ctx, radiusDp).toFloat()
     }
 
-    // 2.1.39 背景图（老板定版预览）：A 深海默认 / B 禅石 / C 极光 / 相册自选
-    fun bgMode(ctx: Context): String = ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
-        .getString("bg_mode", "a") ?: "a"
-    fun saveBgMode(ctx: Context, mode: String) {
-        ctx.getSharedPreferences("sstp_lite", Context.MODE_PRIVATE)
-            .edit().putString("bg_mode", mode).apply()
-    }
-    fun bgLabel(mode: String): String = when (mode) {
-        "b" -> "B 禅石"; "c" -> "C 极光"; "custom" -> "自有壁纸"; else -> "A 深海粒子地球"
-    }
-    fun customBgFile(ctx: Context) = java.io.File(ctx.filesDir, "energy_bg_custom.jpg")
-
-    // 2.1.41 背景只解码一次缓存（key=模式+自选文件mtime/大小），切页不再重解码大图闪屏
-    private var bgCacheKey: String? = null
-    private var bgCacheBmp: android.graphics.Bitmap? = null
-    private fun bgKey(ctx: Context): String {
-        val mode = bgMode(ctx)
-        if (mode != "custom") return mode
-        val f = customBgFile(ctx)
-        return "custom:" + (if (f.exists()) f.lastModified().toString() + ":" + f.length() else "none")
-    }
-    /** 四页回页同步背景：原地换根布局+窗口底图，不重建页面（工具页当前标注一并刷新）。 */
+    /** 2.2.2 删背景图，沿用 2.1.38 主题渐变底（老板：换壁纸闪屏）。 */
     fun syncPageBackground(activity: Activity) {
         try {
+            load(activity)
             val bg = pageBackground(activity)
             activity.window.setBackgroundDrawable(pageBackground(activity))
             val content = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
             content?.getChildAt(0)?.background = bg
-            val label = "当前：" + bgLabel(bgMode(activity))
-            fun walk(v: View) {
-                if (v is TextView && v.text?.toString()?.startsWith("当前：") == true) v.text = label
-                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
-            }
-            content?.let { walk(it) }
         } catch (e: Throwable) { log("syncPageBackground", e) }
     }
-    /** 四页底图：背景图铺满（centerCrop）+ 轻遮罩保文字可读；解码失败回主题渐变。 */
     fun pageBackground(ctx: Context): android.graphics.drawable.Drawable {
-        val mode = bgMode(ctx)
-        val key = bgKey(ctx)
-        val bmp = if (key == bgCacheKey) bgCacheBmp else try {
-            val decoded = when (mode) {
-                "b" -> android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.energy_bg_b)
-                "c" -> android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.energy_bg_c)
-                "custom" -> customBgFile(ctx).takeIf { it.exists() }
-                    ?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
-                else -> android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.energy_bg_a)
-            }
-            bgCacheKey = key; bgCacheBmp = decoded; decoded
-        } catch (e: Throwable) { log("pageBackground", e); bgCacheKey = key; bgCacheBmp = null; null }
-        if (bmp == null) return IflyBgDrawable(BG, LIGHT, GRAD_A, GRAD_B)
-        val img = object : android.graphics.drawable.Drawable() {
-            private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            override fun draw(canvas: Canvas) {
-                val b = bounds; if (b.width() <= 0 || b.height() <= 0) return
-                val scale = maxOf(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
-                val dw = bmp.width * scale; val dh = bmp.height * scale
-                val left = b.left + (b.width() - dw) / 2f; val top = b.top + (b.height() - dh) / 2f
-                canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), paint)
-                // 轻遮罩：深图压暗、B 禅石提亮，标题与卡片边缘可读
-                paint.color = if (mode == "b") Color.argb(46, 255, 248, 238)
-                              else Color.argb(64, 2, 12, 24)
-                canvas.drawRect(b, paint)
-            }
-            override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-            override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
-            @Deprecated("Deprecated in Java")
-            override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
-        }
-        return img
+        load(ctx)
+        return IflyBgDrawable(BG, LIGHT, GRAD_A, GRAD_B)
     }
 
     fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
@@ -2661,11 +2595,8 @@ class IflyConfigActivity : ThemedActivity() {
 
 /** 工具页（新界面）：入口卡片，点卡进旧下级页，底栏保留。 */
 class IflyToolsActivity : ThemedActivity() {
-    private var shownBgMode: String? = null
     override fun onResume() {
         super.onResume(); IflyUi.replayNav(this)
-        // 2.1.41 二级页换了背景回来原地同步（背景+当前标注），不再 recreate 闪屏
-        shownBgMode = IflyUi.bgMode(this)
         IflyUi.syncPageBackground(this)
     }
     @Deprecated("Deprecated in Java")
@@ -2680,7 +2611,6 @@ class IflyToolsActivity : ThemedActivity() {
         // 2.1.25 四页 onCreate 登记零转场（目标页自己登记才有效）
         IflyUi.noWindowTransition(this)
         IflyUi.load(this)
-        shownBgMode = IflyUi.bgMode(this)
         IflyUi.applyStatusBar(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground(context)
@@ -2697,30 +2627,6 @@ class IflyToolsActivity : ThemedActivity() {
             setTextColor(IflyUi.TEXT)
             setPadding(0, 0, 0, IflyUi.dp(this@IflyToolsActivity, 16))
         })
-        // 2.1.40 老板定版预览：更换背景图放二级，入口行去图标（无缩略图，只留标题/当前/箭头）
-        run {
-            val card = IflyUi.card(this)
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            }
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                addView(IflyUi.title(this@IflyToolsActivity, "更换背景图", 18f))
-                addView(IflyUi.muted(this@IflyToolsActivity,
-                    "当前：" + IflyUi.bgLabel(IflyUi.bgMode(this@IflyToolsActivity)), 14f).apply {
-                    setPadding(0, IflyUi.dp(this@IflyToolsActivity, 4), 0, 0)
-                })
-            })
-            row.addView(TextView(this).apply {
-                text = "›"; textSize = 28f; setTextColor(IflyUi.MUTED)
-            })
-            card.addView(row)
-            card.setOnClickListener {
-                startActivity(Intent(this, IflyBackgroundActivity::class.java))
-            }
-            content.addView(card)
-        }
         // 原侧边栏全部融合到工具页
         val entries = listOf(
             Triple("分组", "订阅分组管理", "group"),
@@ -2760,151 +2666,6 @@ class IflyToolsActivity : ThemedActivity() {
         scroll.addView(content)
         root.addView(scroll)
         root.addView(IflyUi.bottomNav(this, 3))
-        setContentView(root)
-    }
-}
-
-/** 更换背景图二级页（2.1.40 老板定版）：工具页入口点进来选 A/B/C/相册自选。 */
-class IflyBackgroundActivity : ThemedActivity() {
-    // 2.1.39 相册自选背景：复制压缩进内部存储，免权限持久化
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 3901 || resultCode != android.app.Activity.RESULT_OK) return
-        val uri = data?.data ?: return
-        try {
-            val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("open")
-            val raw = input.use { android.graphics.BitmapFactory.decodeStream(it) }
-                ?: throw IllegalStateException("decode")
-            val scale = minOf(1f, 1080f / raw.width)
-            val bmp = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(
-                raw, (raw.width * scale).toInt(), (raw.height * scale).toInt(), true) else raw
-            IflyUi.customBgFile(this).outputStream().use {
-                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it)
-            }
-            IflyUi.saveBgMode(this, "custom")
-            Toast.makeText(this, "背景已更换为自有壁纸", Toast.LENGTH_SHORT).show()
-            recreate()
-        } catch (e: Throwable) {
-            Toast.makeText(this, "图片读取失败，换一张试试", Toast.LENGTH_SHORT).show()
-        }
-    }
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        IflyUi.noWindowTransition(this)
-        IflyUi.load(this)
-        IflyUi.applyStatusBar(this)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = IflyUi.pageBackground(context)
-        }
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            IflyUi.applyTopInset(this)
-        }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, IflyUi.dp(this@IflyBackgroundActivity, 16))
-        }
-        head.addView(TextView(this).apply {
-            text = "‹"; textSize = 34f; setTextColor(IflyUi.TEXT)
-            includeFontPadding = false
-            setPadding(0, 0, IflyUi.dp(this@IflyBackgroundActivity, 14), 0)
-            setOnClickListener { finish() }
-        })
-        head.addView(TextView(this).apply {
-            text = "更换背景图"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(IflyUi.TEXT)
-        })
-        content.addView(head)
-        // 2.1.40 二级页：A 深海/B 禅石/C 极光/相册自选（原工具页卡整体迁入）
-        run {
-            val bgCard = IflyUi.card(this)
-            bgCard.addView(IflyUi.muted(this, "当前：" + IflyUi.bgLabel(IflyUi.bgMode(this)), 14f).apply {
-                setPadding(0, IflyUi.dp(this@IflyBackgroundActivity, 4), 0, IflyUi.dp(this@IflyBackgroundActivity, 12))
-            })
-            val thumbRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val options = listOf(
-                Triple("a", "A 深海", R.drawable.energy_bg_a),
-                Triple("b", "B 禅石", R.drawable.energy_bg_b),
-                Triple("c", "C 极光", R.drawable.energy_bg_c),
-            )
-            for ((mode, label, res) in options) {
-                val col = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { marginEnd = IflyUi.dp(this@IflyBackgroundActivity, 8) }
-                }
-                val sel = IflyUi.bgMode(this) == mode
-                col.addView(ImageView(this).apply {
-                    setImageResource(res); scaleType = ImageView.ScaleType.CENTER_CROP
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyBackgroundActivity, 110))
-                    background = IflyUi.rounded(IflyUi.CHIP, 16, this@IflyBackgroundActivity).apply {
-                        if (sel) setStroke(IflyUi.dp(this@IflyBackgroundActivity, 3), IflyUi.BLUE)
-                    }
-                    clipToOutline = true
-                    outlineProvider = object : android.view.ViewOutlineProvider() {
-                        override fun getOutline(v: View, o: android.graphics.Outline) {
-                            o.setRoundRect(0, 0, v.width, v.height,
-                                IflyUi.dp(this@IflyBackgroundActivity, 16).toFloat())
-                        }
-                    }
-                })
-                col.addView(TextView(this).apply {
-                    text = if (sel) "$label ✓" else label; textSize = 15f
-                    setTextColor(if (sel) IflyUi.BLUE else IflyUi.TEXT)
-                    setPadding(0, IflyUi.dp(this@IflyBackgroundActivity, 6), 0, 0)
-                })
-                col.setOnClickListener {
-                    IflyUi.saveBgMode(this, mode)
-                    Toast.makeText(this, "背景已更换为 " + IflyUi.bgLabel(mode), Toast.LENGTH_SHORT).show()
-                    recreate()
-                }
-                thumbRow.addView(col)
-            }
-            bgCard.addView(thumbRow)
-            val album = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = IflyUi.gradient(18, this@IflyBackgroundActivity)
-                setPadding(IflyUi.dp(this@IflyBackgroundActivity, 16), IflyUi.dp(this@IflyBackgroundActivity, 14),
-                    IflyUi.dp(this@IflyBackgroundActivity, 16), IflyUi.dp(this@IflyBackgroundActivity, 14))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    .apply { topMargin = IflyUi.dp(this@IflyBackgroundActivity, 14) }
-            }
-            album.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                addView(TextView(this@IflyBackgroundActivity).apply {
-                    text = "+ 从相册选择自有壁纸"; textSize = 17f; typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
-                })
-                addView(TextView(this@IflyBackgroundActivity).apply {
-                    text = "选你自己的图片做背景"; textSize = 13f
-                    setTextColor(Color.argb(220, 255, 255, 255))
-                })
-            })
-            album.addView(TextView(this).apply {
-                text = "›"; textSize = 26f; setTextColor(Color.WHITE)
-            })
-            album.setOnClickListener {
-                try {
-                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
-                    }, 3901)
-                } catch (e: Throwable) {
-                    Toast.makeText(this, "打不开相册", Toast.LENGTH_SHORT).show()
-                }
-            }
-            bgCard.addView(album)
-            content.addView(bgCard)
-        }
-        scroll.addView(content)
-        root.addView(scroll)
-        root.addView(IflyUi.bottomNav(this, 3, selfFinish = true))
         setContentView(root)
     }
 }
