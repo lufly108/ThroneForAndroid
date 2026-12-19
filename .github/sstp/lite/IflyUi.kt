@@ -2326,15 +2326,14 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
         } catch (_: Throwable) { false }
         for (g in groups) {
             val sel = g.id == currentGid()
-            tabRow.addView(TextView(this).apply {
-                text = g.displayName() + if (g.archive) "（已归档）" else ""
-                textSize = if (compactCards) 13f else 15f
-                if (sel) typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
+            // 2.3.1 分组标识像 FlClash：圆形首字头像 + 分组名，一眼认分组
+            val tab = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 background = IflyUi.rounded(if (sel) IflyUi.BLUE else IflyUi.CARD, 999, this@IflyConfigActivity)
-                val hPad = IflyUi.dp(this@IflyConfigActivity, if (compactCards) 12 else 18)
-                val vPad = IflyUi.dp(this@IflyConfigActivity, if (compactCards) 5 else 9)
-                setPadding(hPad, vPad, hPad, vPad)
+                val hPad = IflyUi.dp(this@IflyConfigActivity, if (compactCards) 8 else 10)
+                val vPad = IflyUi.dp(this@IflyConfigActivity, if (compactCards) 4 else 6)
+                setPadding(hPad, vPad, IflyUi.dp(this@IflyConfigActivity, if (compactCards) 12 else 16), vPad)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = IflyUi.dp(this@IflyConfigActivity, 8) }
@@ -2343,7 +2342,25 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
                     renderTabs(); lastTrafficSig = ""; renderTraffic()
                     lastLatencySig = ""; renderNodes()
                 }
+            }
+            val avatarSize = IflyUi.dp(this, if (compactCards) 22 else 26)
+            tab.addView(TextView(this).apply {
+                text = g.displayName().trim().firstOrNull()?.uppercase() ?: "E"
+                textSize = if (compactCards) 12f else 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(if (sel) IflyUi.BLUE else Color.WHITE)
+                background = IflyUi.rounded(if (sel) Color.WHITE else IflyUi.BLUE, 999, this@IflyConfigActivity)
+                layoutParams = LinearLayout.LayoutParams(avatarSize, avatarSize)
+                    .apply { marginEnd = IflyUi.dp(this@IflyConfigActivity, 7) }
             })
+            tab.addView(TextView(this).apply {
+                text = g.displayName() + if (g.archive) "（已归档）" else ""
+                textSize = if (compactCards) 13f else 15f
+                if (sel) typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
+            })
+            tabRow.addView(tab)
         }
     }
 
