@@ -3062,24 +3062,17 @@ class IflyToolsActivity(host: Activity) : IflyPage(host) {
             IflyUi.applyTopInset(this)
         }
         content.addView(IflyUi.pageHeader(this, "工具"))
-        // 2.3.1 借鉴设置分类：工具页按 网络/监控/数据/关于 分组，找设置不翻长列表
+        // 2.3.1 研究 NextBox：工具页精简到一样少，只留常用 5 项分类
+        // （日志/实时图表/仪表板/免责声明入口删，功能不占工具页）
         val categories = listOf(
             "网络" to listOf(
                 Triple("分组", "订阅分组管理", "group"),
                 Triple("路由", "国内直连 · 国外代理", "route"),
+            ),
+            "通用" to listOf(
                 Triple("设置", "DNS · 通用", "settings"),
-            ),
-            "监控" to listOf(
-                Triple("日志", "连接日志", "logcat"),
-                Triple("实时图表", "流量曲线", "live_graphs"),
-                Triple("sing-box 仪表板", "核心状态", "traffic"),
-            ),
-            "数据" to listOf(
-                Triple("工具", "备份 · 导入导出", "backup"),
-            ),
-            "关于" to listOf(
+                Triple("备份", "导入导出", "backup"),
                 Triple("关于", "版本信息", "about"),
-                Triple("免责声明", "使用须知", "disclaimer"),
             ),
         )
         for ((cat, entries) in categories) {
