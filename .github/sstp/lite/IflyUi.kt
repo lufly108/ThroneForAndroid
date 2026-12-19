@@ -1801,7 +1801,8 @@ class IflyHomeActivity(host: Activity) : IflyPage(host) {
             }
         }
         if (::outboundChain.isInitialized) {
-            outboundChain.text = if (mode < 0) "" else IflyOutbound.CHAINS[mode]
+            outboundChain.text = if (mode < 0) "" else IflyOutbound.CHAINS[mode] +
+                "\nDNS：国内 223.5.5.5 直连解析 · 国外 DoH 经代理防污染 · FakeDNS 秒回 · 禁 IPv6"
         }
     }
 
@@ -3531,7 +3532,9 @@ object IflyOutbound {
             directDnsDisableIpv6 = true,
             dnsFinalOut = "remote",
             enableDnsRouting = true,
-            fakeDns = false
+            // 2.3.1 借鉴高级 DNS：FakeDNS 先给假 IP 秒回、真解析在出口做，
+            // 防污染、防泄漏，分流按域名命中更快（NextBox/sing-box 常用做法）
+            fakeDns = true
         )
         val proxy = io.nekohasekai.sagernet.route.OutboundIds.PROXY
         val direct = io.nekohasekai.sagernet.route.OutboundIds.DIRECT
@@ -3621,6 +3624,8 @@ object IflyOutbound {
         // 2.1.22 Muse 白名单：只原地重写规则档案一次（AI 名单加 muse/meta 域名），
         // 之后尊重用户后续修改，不再覆盖。
         val migrate22 = !prefs.getBoolean("outbound_params_v22", false)
+        // 2.3.1 高级 DNS：三档案原地重写一次开 FakeDNS，之后尊重用户修改
+        val migrate231 = !prefs.getBoolean("outbound_params_v231", false)
         val existing = io.nekohasekai.sagernet.database.RouteManager.usable()
         for (mode in 0..2) {
             val found = existing.firstOrNull { it.name == NAMES[mode] }
@@ -3631,6 +3636,8 @@ object IflyOutbound {
                 migrate19 && mode == 0 -> io.nekohasekai.sagernet.database.RouteManager.save(
                     profile(mode).apply { id = found.id })
                 migrate22 && mode == 0 -> io.nekohasekai.sagernet.database.RouteManager.save(
+                    profile(mode).apply { id = found.id })
+                migrate231 -> io.nekohasekai.sagernet.database.RouteManager.save(
                     profile(mode).apply { id = found.id })
                 else -> found.id
             }
@@ -3669,6 +3676,14 @@ object IflyOutbound {
             try {
                 if (currentMode() == 0 &&
                     io.nekohasekai.sagernet.database.DataStore.serviceState.started) {
+                    io.nekohasekai.sagernet.SagerNet.reloadService()
+                }
+            } catch (_: Throwable) {}
+        }
+        if (migrate231) {
+            prefs.edit().putBoolean("outbound_params_v231", true).apply()
+            try {
+                if (io.nekohasekai.sagernet.database.DataStore.serviceState.started) {
                     io.nekohasekai.sagernet.SagerNet.reloadService()
                 }
             } catch (_: Throwable) {}
