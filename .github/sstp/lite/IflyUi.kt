@@ -3062,19 +3062,33 @@ class IflyToolsActivity(host: Activity) : IflyPage(host) {
             IflyUi.applyTopInset(this)
         }
         content.addView(IflyUi.pageHeader(this, "工具"))
-        // 原侧边栏全部融合到工具页
-        val entries = listOf(
-            Triple("分组", "订阅分组管理", "group"),
-            Triple("路由", "国内直连 · 国外代理", "route"),
-            Triple("设置", "DNS · 通用", "settings"),
-            Triple("日志", "连接日志", "logcat"),
-            Triple("实时图表", "流量曲线", "live_graphs"),
-            Triple("sing-box 仪表板", "核心状态", "traffic"),
-            Triple("工具", "备份 · 导入导出", "backup"),
-            Triple("关于", "版本信息", "about"),
-            Triple("免责声明", "使用须知", "disclaimer"),
+        // 2.3.1 借鉴设置分类：工具页按 网络/监控/数据/关于 分组，找设置不翻长列表
+        val categories = listOf(
+            "网络" to listOf(
+                Triple("分组", "订阅分组管理", "group"),
+                Triple("路由", "国内直连 · 国外代理", "route"),
+                Triple("设置", "DNS · 通用", "settings"),
+            ),
+            "监控" to listOf(
+                Triple("日志", "连接日志", "logcat"),
+                Triple("实时图表", "流量曲线", "live_graphs"),
+                Triple("sing-box 仪表板", "核心状态", "traffic"),
+            ),
+            "数据" to listOf(
+                Triple("工具", "备份 · 导入导出", "backup"),
+            ),
+            "关于" to listOf(
+                Triple("关于", "版本信息", "about"),
+                Triple("免责声明", "使用须知", "disclaimer"),
+            ),
         )
-        for ((name, sub, nav) in entries) {
+        for ((cat, entries) in categories) {
+            content.addView(IflyUi.muted(this, cat, 13f).apply {
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(IflyUi.dp(this@IflyToolsActivity, 6),
+                    IflyUi.dp(this@IflyToolsActivity, 14), 0, 0)
+            })
+            for ((name, sub, nav) in entries) {
             val card = IflyUi.card(this)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -3097,6 +3111,7 @@ class IflyToolsActivity(host: Activity) : IflyPage(host) {
                 } else IflyUi.openMain(this, nav)
             }
             content.addView(card)
+            }
         }
         scroll.addView(content)
         root.addView(scroll)
