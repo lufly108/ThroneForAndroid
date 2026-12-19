@@ -3950,8 +3950,13 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         }
     }
 
-    private fun knownPlace(label: String): FloatArray? =
-        PLACES[label.substringAfterLast(' ').trim().uppercase()]
+    // 2.3.1 抛物线回归修复：2.2.13 出口标签改中文国名（如「香港」）后，
+    // 这里还只按英文代码查 PLACES，查不到就落回起点，抛线缩成一个点、
+    // 地球也不放大。查表必须同时认中文国名和英文代码（前置旧格式）。
+    private fun knownPlace(label: String): FloatArray? {
+        val t = label.trim()
+        return PLACES[t] ?: PLACES[t.substringAfterLast(' ').trim().uppercase()]
+    }
 
     /** 按整条链路的经纬范围定放大窗口；欧美等远出口回全球。 */
     private fun updateZoomTarget() {
@@ -4099,19 +4104,20 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         }
         // 起点上海；各地区代表城市经纬度（标记定位用）
         private val START = floatArrayOf(121.47f, 31.23f)
+        // 代码与中文国名双键：标签显示中文（2.2.13 定版），定位两种都认
         private val PLACES = mapOf(
-            "HK" to floatArrayOf(114.17f, 22.32f),
-            "JP" to floatArrayOf(139.69f, 35.69f),
-            "KR" to floatArrayOf(126.98f, 37.57f),
-            "SG" to floatArrayOf(103.85f, 1.29f),
-            "TW" to floatArrayOf(121.56f, 25.03f),
-            "US" to floatArrayOf(-118.24f, 34.05f),
-            "DE" to floatArrayOf(13.40f, 52.52f),
-            "GB" to floatArrayOf(-0.13f, 51.51f),
-            "NL" to floatArrayOf(4.90f, 52.37f),
-            "AU" to floatArrayOf(151.21f, -33.87f),
-            "CA" to floatArrayOf(-79.38f, 43.65f),
-            "FR" to floatArrayOf(2.35f, 48.86f),
+            "HK" to floatArrayOf(114.17f, 22.32f), "香港" to floatArrayOf(114.17f, 22.32f),
+            "JP" to floatArrayOf(139.69f, 35.69f), "日本" to floatArrayOf(139.69f, 35.69f),
+            "KR" to floatArrayOf(126.98f, 37.57f), "韩国" to floatArrayOf(126.98f, 37.57f),
+            "SG" to floatArrayOf(103.85f, 1.29f), "新加坡" to floatArrayOf(103.85f, 1.29f),
+            "TW" to floatArrayOf(121.56f, 25.03f), "台湾" to floatArrayOf(121.56f, 25.03f),
+            "US" to floatArrayOf(-118.24f, 34.05f), "美国" to floatArrayOf(-118.24f, 34.05f),
+            "DE" to floatArrayOf(13.40f, 52.52f), "德国" to floatArrayOf(13.40f, 52.52f),
+            "GB" to floatArrayOf(-0.13f, 51.51f), "英国" to floatArrayOf(-0.13f, 51.51f),
+            "NL" to floatArrayOf(4.90f, 52.37f), "荷兰" to floatArrayOf(4.90f, 52.37f),
+            "AU" to floatArrayOf(151.21f, -33.87f), "澳大利亚" to floatArrayOf(151.21f, -33.87f),
+            "CA" to floatArrayOf(-79.38f, 43.65f), "加拿大" to floatArrayOf(-79.38f, 43.65f),
+            "FR" to floatArrayOf(2.35f, 48.86f), "法国" to floatArrayOf(2.35f, 48.86f),
         )
     }
 
@@ -4159,10 +4165,7 @@ class IflyGlobePageView(ctx: Context) : View(ctx) {
         paint.alpha = 255
     }
 
-    private fun placeOf(label: String): FloatArray {
-        val code = label.substringAfterLast(' ').trim().uppercase()
-        return PLACES[code] ?: START
-    }
+    private fun placeOf(label: String): FloatArray = knownPlace(label) ?: START
 
     // 2.2.9 标签避让（老板实测起点/出口重叠）：团队模型共识=候选位置+
     // 矩形碰撞检测+垂直错开。每个标签按 左/右/上/下/左上/右下 候选

@@ -1219,7 +1219,7 @@ class SstpLiteActivity(host: Activity) : IflyPage(host) {
             val fc = regionCode(front); val lc = regionCode(landing)
             globeView.setRoute(
                 state.connected || state.started, true,
-                if (fc == "--") "前置" else "前置 $fc",
+                if (fc == "--") "前置" else countryName(fc),
                 if (lc == "--") "未知" else countryName(lc)
             )
         } else {
