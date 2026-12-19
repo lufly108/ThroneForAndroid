@@ -1352,6 +1352,7 @@ class IflyHomeActivity(host: Activity) : IflyPage(host) {
     private val modeSegBtns = mutableListOf<TextView>()
     private val outboundBtns = mutableListOf<LinearLayout>()
     private lateinit var outboundDesc: TextView
+    private lateinit var outboundChain: TextView
     private lateinit var modeChip: TextView
     private lateinit var latencyChip: TextView
     private lateinit var upSpark: IflyParticleFlowView
@@ -1680,6 +1681,11 @@ class IflyHomeActivity(host: Activity) : IflyPage(host) {
             setPadding(0, IflyUi.dp(this@IflyHomeActivity, 10), 0, 0)
         }
         outboundCard.addView(outboundDesc)
+        outboundChain = IflyUi.muted(this, "", 12f).apply {
+            setPadding(0, IflyUi.dp(this@IflyHomeActivity, 6), 0, 0)
+            setLineSpacing(0f, 1.25f)
+        }
+        outboundCard.addView(outboundChain)
         content.addView(outboundCard)
         paintOutbound()
 
@@ -1793,6 +1799,9 @@ class IflyHomeActivity(host: Activity) : IflyPage(host) {
                     IflyOutbound.DESCS[mode] + " · 已生效，切换将自动重连"
                 else -> IflyOutbound.DESCS[mode] + " · 连接后生效"
             }
+        }
+        if (::outboundChain.isInitialized) {
+            outboundChain.text = if (mode < 0) "" else IflyOutbound.CHAINS[mode]
         }
     }
 
@@ -3497,6 +3506,14 @@ object IflyOutbound {
         "规则：内网/国内/苹果/微软直连，广告与 PCDN 拦截，AI/GitHub/谷歌及海外走代理，国外 QUIC 阻断回落 TCP",
         "全局：全部走代理（局域网直连）",
         "直连：全部不走代理"
+    )
+    // 2.3.1 借鉴 NextBox 分流：规则链看得见，从上往下命中即走
+    val CHAINS = listOf(
+        "分流顺序：①内网直连 ②广告/PCDN拦截 ③AI·Muse代理 ④国内QUIC放行 " +
+            "⑤国外UDP443阻断回落TCP ⑥GitHub/谷歌代理 ⑦大陆域名/IP直连 " +
+            "⑧苹果/微软直连 ⑨其余海外走代理",
+        "分流顺序：①局域网直连 ②其余全部走代理",
+        "分流顺序：全部直连，不走代理"
     )
     private val NAMES = listOf("Energy·规则", "Energy·全局", "Energy·直连")
     private var ids = longArrayOf(-1, -1, -1)
