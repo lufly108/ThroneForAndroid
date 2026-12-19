@@ -2260,15 +2260,21 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
         if (!::tabRow.isInitialized) return
         tabRow.removeAllViews()
         val groups = try { io.nekohasekai.sagernet.database.GroupRepo.all() } catch (_: Throwable) { emptyList() }
+        // 2.3.1 紧凑分组卡（compactGroupCards）同步到分组标签；归档分组带标识
+        val compactCards = try {
+            io.nekohasekai.sagernet.database.DataStore.compactGroupCards
+        } catch (_: Throwable) { false }
         for (g in groups) {
             val sel = g.id == currentGid()
             tabRow.addView(TextView(this).apply {
-                text = g.displayName(); textSize = 15f
+                text = g.displayName() + if (g.archive) "（已归档）" else ""
+                textSize = if (compactCards) 13f else 15f
                 if (sel) typeface = Typeface.DEFAULT_BOLD
                 setTextColor(if (sel) Color.WHITE else IflyUi.TEXT)
                 background = IflyUi.rounded(if (sel) IflyUi.BLUE else IflyUi.CARD, 999, this@IflyConfigActivity)
-                setPadding(IflyUi.dp(this@IflyConfigActivity, 18), IflyUi.dp(this@IflyConfigActivity, 9),
-                    IflyUi.dp(this@IflyConfigActivity, 18), IflyUi.dp(this@IflyConfigActivity, 9))
+                val hPad = IflyUi.dp(this@IflyConfigActivity, if (compactCards) 12 else 18)
+                val vPad = IflyUi.dp(this@IflyConfigActivity, if (compactCards) 5 else 9)
+                setPadding(hPad, vPad, hPad, vPad)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = IflyUi.dp(this@IflyConfigActivity, 8) }
@@ -2287,6 +2293,7 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
         handler.post(ticker)
         if (!consumeChainImport()) {
             lastLatencySig = ""; renderNodes()
+            lastTrafficSig = ""; renderTraffic()
             renderTabs()
         }
     }
@@ -2307,11 +2314,14 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
     private fun renderTraffic() {
         val g = try { io.nekohasekai.sagernet.database.GroupRepo.get(currentGid()) } catch (_: Throwable) { null }
         val meta0 = g?.subMetadata
-        val sig = "${currentGid()}:${meta0?.upload}:${meta0?.download}:${meta0?.total}:${meta0?.expire}"
+        // 2.3.1 前端同步审计：分组编辑里开了「隐藏订阅卡片」(subOptions.hideCard)
+        // 配置页流量卡必须跟着关，旧版没读这个开关（老板实测）。
+        val hideCard = g?.subOptions?.hideCard == true
+        val sig = "${currentGid()}:${meta0?.upload}:${meta0?.download}:${meta0?.total}:${meta0?.expire}:$hideCard"
         if (sig == lastTrafficSig) return
         lastTrafficSig = sig
         trafficBox.removeAllViews()
-        if (g == null) return
+        if (g == null || hideCard) return
         val meta = g.subMetadata
         if (!meta.hasQuota || meta.total <= 0) return
         val used = meta.upload + meta.download
@@ -2345,14 +2355,25 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
         try {
             val list = members()
             val selected = io.nekohasekai.sagernet.database.DataStore.selectedProxy
-            val sig = list.joinToString(",") { "${it.id}:${it.latency}:${it.dlSpeed}" }
+            // 2.3.1 前端同步审计：旧设置页/分组编辑的显示项配置页全没读，
+            // 一次性接上——地址常显、紧凑行、安全标识、分组可见列。
+            val ds = io.nekohasekai.sagernet.database.DataStore
+            val grp = try { io.nekohasekai.sagernet.database.GroupRepo.get(currentGid()) } catch (_: Throwable) { null }
+            val cols = grp?.visibleColumns ?: 79
+            val compact = ds.compactProfileRows
+            val showAddr = ds.alwaysShowAddress
+            val showSec = try {
+                io.nekohasekai.sagernet.database.SettingsRegistry.SHOW_CONFIG_SECURITY.read(ds.configurationStore)
+            } catch (_: Throwable) { false }
+            val sig = list.joinToString(",") { "${it.id}:${it.latency}:${it.dlSpeed}" } +
+                "|$cols|$compact|$showAddr|$showSec|$selected"
             if (onlyLatency && sig == lastLatencySig) return
             lastLatencySig = sig
             if (onlyLatency && listBox.childCount == list.size && list.isNotEmpty()) {
                 list.forEachIndexed { i, e ->
                     val row = listBox.getChildAt(i) as? LinearLayout ?: return@forEachIndexed
                     val lat = row.getChildAt(1) as? TextView ?: return@forEachIndexed
-                    IflyUi.setTextIfChanged(lat, latencyText(e.latency))
+                    IflyUi.setTextIfChanged(lat, if (cols and 8 != 0) latencyText(e.latency) else "")
                     lat.setTextColor(if (e.latency > 0) IflyUi.BLUE else IflyUi.MUTED)
                 }
                 return
@@ -2366,7 +2387,8 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
             for (e in list) {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, IflyUi.dp(this@IflyConfigActivity, 12), 0, IflyUi.dp(this@IflyConfigActivity, 12))
+                    val vPad = IflyUi.dp(this@IflyConfigActivity, if (compact) 6 else 12)
+                    setPadding(0, vPad, 0, vPad)
                     setOnClickListener {
                         // 2.2.4 随点随用：已连接点节点立即热切换出口，不用断开重连
                         val msg = IflyChain.selectNodeHot(this@IflyConfigActivity, e)
@@ -2385,13 +2407,38 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
                         setTextColor(IflyUi.TEXT)
                         if (e.id == selected) typeface = Typeface.DEFAULT_BOLD
                     })
-                    addView(IflyUi.muted(this@IflyConfigActivity,
-                        e.displayType() + e.displayAddress().let { if (it.isEmpty()) "" else " · $it" } +
-                            (e.dlSpeed?.takeIf { it.isNotBlank() }?.let { " · ↓$it" } ?: "") +
-                            if (e.rx + e.tx > 0) " · ↓${IflyUi.formatBytes(e.rx)} ↑${IflyUi.formatBytes(e.tx)}" else "", 13f))
+                    // 可见列 bits（ProxyGroup.VisibleColumns）：TYPE=1 ADDRESS=2
+                    // LATENCY=8 EXIT_IP=16 SPEED=32 TRAFFIC=64；紧凑行只留名称+延迟
+                    if (!compact) {
+                        val parts = mutableListOf<String>()
+                        if (cols and 1 != 0) {
+                            var t = e.displayType()
+                            if (showSec) {
+                                val sec = try { e.outbound.displaySecurity(ds.skipCert) } catch (_: Throwable) { "" }
+                                if (sec.isNotEmpty()) t = "$t ($sec)"
+                            }
+                            if (t.isNotEmpty()) parts.add(t)
+                        }
+                        if (cols and 2 != 0 && showAddr) {
+                            val a = e.displayAddress()
+                            if (a.isNotEmpty()) parts.add(a)
+                        }
+                        if (cols and 32 != 0) e.dlSpeed?.takeIf { it.isNotBlank() }?.let { parts.add("↓$it") }
+                        if (cols and 64 != 0 && e.rx + e.tx > 0)
+                            parts.add("↓${IflyUi.formatBytes(e.rx)} ↑${IflyUi.formatBytes(e.tx)}")
+                        if (cols and 16 != 0) {
+                            val exit = listOfNotNull(
+                                e.testCountry?.takeIf { it.isNotBlank() },
+                                e.ipOut?.takeIf { it.isNotBlank() }).joinToString(" ")
+                            if (exit.isNotEmpty()) parts.add(exit)
+                        }
+                        if (parts.isNotEmpty())
+                            addView(IflyUi.muted(this@IflyConfigActivity, parts.joinToString(" · "), 13f))
+                    }
                 })
                 row.addView(TextView(this).apply {
-                    text = latencyText(e.latency); textSize = 15f
+                    text = if (cols and 8 != 0) latencyText(e.latency) else ""
+                    textSize = 15f
                     setTextColor(if (e.latency > 0) IflyUi.BLUE else IflyUi.MUTED)
                 })
                 listBox.addView(row)
@@ -3096,12 +3143,21 @@ class IflyGroupActivity : ThemedActivity() {
             val members = io.nekohasekai.sagernet.database.ProfileManager.members(gid)
             IflyUi.setTextIfChanged(countView, "${members.size} 个节点 · 点节点设为选中")
             val selected = io.nekohasekai.sagernet.database.DataStore.selectedProxy
+            // 2.3.1 与配置页同一套显示设置同步（紧凑行/地址常显/安全标识/可见列）
+            val ds = io.nekohasekai.sagernet.database.DataStore
+            val grp = try { io.nekohasekai.sagernet.database.GroupRepo.get(gid) } catch (_: Throwable) { null }
+            val cols = grp?.visibleColumns ?: 79
+            val compact = ds.compactProfileRows
+            val showAddr = ds.alwaysShowAddress
+            val showSec = try {
+                io.nekohasekai.sagernet.database.SettingsRegistry.SHOW_CONFIG_SECURITY.read(ds.configurationStore)
+            } catch (_: Throwable) { false }
             // 节点数不变时只更新延迟文本，避免整表重建抖动
             if (listBox.childCount == members.size && members.isNotEmpty()) {
                 members.forEachIndexed { i, e ->
                     val row = listBox.getChildAt(i) as? LinearLayout ?: return@forEachIndexed
                     val lat = row.getChildAt(1) as? TextView ?: return@forEachIndexed
-                    IflyUi.setTextIfChanged(lat, latencyText(e.latency))
+                    IflyUi.setTextIfChanged(lat, if (cols and 8 != 0) latencyText(e.latency) else "")
                 }
                 return
             }
@@ -3114,7 +3170,8 @@ class IflyGroupActivity : ThemedActivity() {
             for (e in members) {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, IflyUi.dp(this@IflyGroupActivity, 12), 0, IflyUi.dp(this@IflyGroupActivity, 12))
+                    val vPad = IflyUi.dp(this@IflyGroupActivity, if (compact) 6 else 12)
+                    setPadding(0, vPad, 0, vPad)
                     setOnClickListener {
                         try { io.nekohasekai.sagernet.database.GroupRepo.setCurrent(gid) } catch (_: Throwable) {}
                         Toast.makeText(this@IflyGroupActivity,
@@ -3132,11 +3189,27 @@ class IflyGroupActivity : ThemedActivity() {
                         setTextColor(IflyUi.TEXT)
                         if (e.id == selected) typeface = Typeface.DEFAULT_BOLD
                     })
-                    addView(IflyUi.muted(this@IflyGroupActivity,
-                        e.displayType() + e.displayAddress().let { if (it.isEmpty()) "" else " · $it" }, 13f))
+                    if (!compact) {
+                        val parts = mutableListOf<String>()
+                        if (cols and 1 != 0) {
+                            var t = e.displayType()
+                            if (showSec) {
+                                val sec = try { e.outbound.displaySecurity(ds.skipCert) } catch (_: Throwable) { "" }
+                                if (sec.isNotEmpty()) t = "$t ($sec)"
+                            }
+                            if (t.isNotEmpty()) parts.add(t)
+                        }
+                        if (cols and 2 != 0 && showAddr) {
+                            val a = e.displayAddress()
+                            if (a.isNotEmpty()) parts.add(a)
+                        }
+                        if (parts.isNotEmpty())
+                            addView(IflyUi.muted(this@IflyGroupActivity, parts.joinToString(" · "), 13f))
+                    }
                 })
                 row.addView(TextView(this).apply {
-                    text = latencyText(e.latency); textSize = 15f
+                    text = if (cols and 8 != 0) latencyText(e.latency) else ""
+                    textSize = 15f
                     setTextColor(if (e.latency > 0) IflyUi.BLUE else IflyUi.MUTED)
                 })
                 listBox.addView(row)
