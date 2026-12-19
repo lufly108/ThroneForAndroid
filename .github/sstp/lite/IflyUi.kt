@@ -2049,6 +2049,25 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
         } catch (_: Throwable) { false }
     }
     private var lastMembersSig = ""
+    // 2.3.1 学 NextBox：节点搜索 + 地区旗帜前缀（名字前一眼分地区）
+    private var nodeQuery = ""
+    private fun flagOf(e: io.nekohasekai.sagernet.database.ProxyEntity): String {
+        val raw = e.displayName() + " " + e.name
+        if (raw.any { it.code in 0x1F1E6..0x1F1FF }) return ""
+        val codes = setOf("HK", "JP", "KR", "SG", "TW", "US", "DE", "GB", "NL", "AU", "CA", "FR")
+        var code = raw.uppercase().split(Regex("[^A-Z]+")).firstOrNull { it in codes }
+        if (code == null) code = when {
+            "香港" in raw -> "HK"; "日本" in raw || "东京" in raw -> "JP"
+            "韩国" in raw || "首尔" in raw -> "KR"; "新加坡" in raw -> "SG"
+            "台湾" in raw || "台北" in raw -> "TW"; "美国" in raw -> "US"
+            "德国" in raw -> "DE"; "英国" in raw -> "GB"; "荷兰" in raw -> "NL"
+            "澳大利亚" in raw -> "AU"; "加拿大" in raw -> "CA"; "法国" in raw -> "FR"
+            else -> null
+        }
+        if (code == null) return ""
+        return code.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }
+            .joinToString("") + " "
+    }
     private fun tick() {
         consumeChainImport()
         try {
@@ -2133,6 +2152,28 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
         trafficBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(trafficBox)
         renderTraffic()
+
+        // 节点搜索（学 NextBox）：按名称/类型/地址过滤当前分组列表
+        content.addView(android.widget.EditText(this).apply {
+            hint = "搜索节点"
+            textSize = 15f
+            setTextColor(IflyUi.TEXT); setHintTextColor(IflyUi.MUTED)
+            background = IflyUi.rounded(IflyUi.CARD, 999, this@IflyConfigActivity)
+                .apply { setStroke(IflyUi.dp(this@IflyConfigActivity, 1), IflyUi.CHIP) }
+            setPadding(IflyUi.dp(this@IflyConfigActivity, 16), 0,
+                IflyUi.dp(this@IflyConfigActivity, 16), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, IflyUi.dp(this@IflyConfigActivity, 44)
+            ).apply { topMargin = IflyUi.dp(this@IflyConfigActivity, 8) }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    nodeQuery = s?.toString()?.trim().orEmpty()
+                    lastLatencySig = ""; renderNodes()
+                }
+            })
+        })
 
         // 操作栏（2.1.26 老板定版）：测速收进测速菜单，菜单按钮只放右侧不整行，
         // 菜单内 测速/速度测试/删除重复；测速进度显示在菜单按钮上并禁用防重复开
@@ -2362,7 +2403,10 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
 
     private fun renderNodes(onlyLatency: Boolean = false) {
         try {
-            val list = members()
+            val list = if (nodeQuery.isEmpty()) members() else members().filter {
+                (it.displayName() + " " + it.displayType() + " " + it.displayAddress())
+                    .contains(nodeQuery, ignoreCase = true)
+            }
             val selected = io.nekohasekai.sagernet.database.DataStore.selectedProxy
             // 2.3.1 前端同步审计：旧设置页/分组编辑的显示项配置页全没读，
             // 一次性接上——地址常显、紧凑行、安全标识、分组可见列。
@@ -2375,7 +2419,7 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
                 io.nekohasekai.sagernet.database.SettingsRegistry.SHOW_CONFIG_SECURITY.read(ds.configurationStore)
             } catch (_: Throwable) { false }
             val sig = list.joinToString(",") { "${it.id}:${it.latency}:${it.dlSpeed}" } +
-                "|$cols|$compact|$showAddr|$showSec|$selected"
+                "|$cols|$compact|$showAddr|$showSec|$selected|$nodeQuery"
             if (onlyLatency && sig == lastLatencySig) return
             lastLatencySig = sig
             if (onlyLatency && listBox.childCount == list.size && list.isNotEmpty()) {
@@ -2410,7 +2454,7 @@ class IflyConfigActivity(host: Activity) : IflyPage(host) {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     addView(TextView(this@IflyConfigActivity).apply {
-                        text = (if (e.id == selected) "✓ " else "") + e.displayName()
+                        text = (if (e.id == selected) "✓ " else "") + flagOf(e) + e.displayName()
                         textSize = 16f; maxLines = 1
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setTextColor(IflyUi.TEXT)
