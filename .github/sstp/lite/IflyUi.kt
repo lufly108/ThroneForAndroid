@@ -114,6 +114,15 @@ object IflyUi {
                         for (i in 0 until v.childCount) {
                             (v.getChildAt(i) as? TextView)?.setTextColor(TEXT)
                         }
+                        // 2.3.1 编辑分组页：顶栏透明后原白色菜单图标（删除/对勾）
+                        // 在浅色主题下看不见，菜单图标染主题文字色；导航图标
+                        // 若是纯色叉/箭头同样染（D 款浅圆底箭头走 ImageView 分支外）
+                        try {
+                            for (i in 0 until v.menu.size()) {
+                                v.menu.getItem(i).icon?.mutate()?.setTint(TEXT)
+                            }
+                            v.overflowIcon?.mutate()?.setTint(TEXT)
+                        } catch (_: Throwable) {}
                         return
                     }
                     is com.google.android.material.card.MaterialCardView -> {

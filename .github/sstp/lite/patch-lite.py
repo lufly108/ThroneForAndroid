@@ -811,6 +811,66 @@ _replace(
     }""",
     "ifly_settings_dialog_theme_v30",
 )
+# --- 2.3.1 编辑分组页主题同步（老板实测深蓝顶栏+白弹窗没跟主题）---
+# 根因：主题染色只挂了 ToolbarFragment/SettingsFragment，编辑分组等
+# 独立 Activity（ThemedActivity 子类）没挂。挂基类 onContentChanged，
+# 所有旧 Activity 页一次同步；自绘壳页（Ifly*）和弹窗式 Activity 跳过，
+# 防染色 walk 误伤新界面。
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ThemedActivity.kt",
+    """    override fun onContentChanged() {
+        super.onContentChanged()
+        findViewById<AppBarLayout>(R.id.appbar)?.applyTopInset()
+    }""",
+    """    override fun onContentChanged() {
+        super.onContentChanged()
+        findViewById<AppBarLayout>(R.id.appbar)?.applyTopInset()
+        // ifly_themed_activity_theme_v231: 旧 Activity 页主题统一
+        if (!isDialog && !javaClass.name.contains("Ifly")) {
+            val root = findViewById<android.view.View>(android.R.id.content)
+            if (root != null) {
+                IflyUi.styleLegacyPage(root)
+                root.post { IflyUi.styleLegacyPage(root) }
+                root.postDelayed({ IflyUi.styleLegacyPage(root) }, 400)
+            }
+        }
+    }""",
+    "ifly_themed_activity_theme_v231",
+)
+# 编辑分组页的偏好弹窗（更新间隔等）同样染色，与设置页弹窗一致
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/GroupSettingsActivity.kt",
+    """        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {""",
+    """        override fun onDisplayPreferenceDialog(preference: Preference) {
+            super.onDisplayPreferenceDialog(preference)
+            // ifly_group_dialog_theme_v231: 编辑分组偏好弹窗主题统一
+            view?.postDelayed({
+                val dlg = (childFragmentManager.findFragmentByTag(
+                    "androidx.preference.PreferenceFragment.DIALOG")
+                    as? androidx.fragment.app.DialogFragment)?.dialog
+                    ?: (parentFragmentManager.findFragmentByTag(
+                        "androidx.preference.PreferenceFragment.DIALOG")
+                        as? androidx.fragment.app.DialogFragment)?.dialog
+                if (dlg != null) IflyUi.styleAnyDialog(dlg)
+            }, 120)
+        }
+
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {""",
+    "ifly_group_dialog_theme_v231",
+)
+_replace(
+    "app/src/main/java/io/nekohasekai/sagernet/ui/GroupSettingsActivity.kt",
+    """            setHomeAsUpIndicator(R.drawable.ic_navigation_close)""",
+    """            setHomeAsUpIndicator(R.drawable.ic_navigation_close)
+            // ifly_group_close_tint_v231: 关闭叉跟主题文字色，顶栏透明后不隐形
+            IflyUi.load(this@GroupSettingsActivity)
+            setHomeAsUpIndicator(
+                androidx.appcompat.content.res.AppCompatResources.getDrawable(
+                    this@GroupSettingsActivity, R.drawable.ic_navigation_close)?.mutate()?.apply {
+                    androidx.core.graphics.drawable.DrawableCompat.setTint(this, IflyUi.TEXT)
+                })""",
+    "ifly_group_close_tint_v231",
+)
 
 
 # --- 2.1.38 通知栏/磁贴图标改 Energy 石图标（老板定版）---
